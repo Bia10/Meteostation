@@ -42,6 +42,8 @@ dotnet run Build.cs build Release
 
 ```shell
 dotnet run Build.cs run
+# or run any specific project by name/path:
+dotnet run Build.cs project MeteoStation.Host
 # or directly:
 dotnet run --project src/App/MeteoStation.Host/MeteoStation.Host.csproj
 ```
@@ -55,10 +57,21 @@ dotnet run Build.cs -- test -c Release
 dotnet run Build.cs coverage
 ```
 
-### Native AOT publish examples
+### Publish
 
+Publish the application using the build runner:
 ```shell
-dotnet publish src/App/MeteoStation.Host/MeteoStation.Host.csproj -c Release -r linux-arm64 -p:PublishAot=true --self-contained true
+# Standard publish (defaulting to local RID, Release build):
+dotnet run Build.cs publish
+
+# Cross-publish to a specific RID and configuration:
+dotnet run Build.cs publish linux-arm64 Release
+
+# Publish with Native AOT enabled:
+dotnet run Build.cs publishaot linux-arm64 Release
+
+# Pass extra flags to dotnet publish using '--' separator:
+dotnet run Build.cs publishaot linux-arm64 Release -- --self-contained true
 ```
 
 ## Topologies
@@ -115,6 +128,85 @@ To load a subset of the solution in your IDE:
 - `Core.slnf` — Core layer only
 - `Domain.slnf` — Domain + dependencies + tests
 - `Application.slnf` — Full application and infrastructure stack + tests
+
+## Deployment
+
+There are several ways to deploy the MeteoStation host, depending on your platform and requirements.
+
+### 1. Cross-Platform Runner (Windows, Linux, macOS)
+
+You can launch the pre-published release binary directly on any platform using the task runner:
+
+```shell
+# Publishes (if not already done) and runs the release binary for your current RID:
+dotnet run Build.cs start
+
+# Run a specific runtime identifier:
+dotnet run Build.cs start linux-arm64
+```
+
+### 2. Docker Container (Cross-Platform)
+
+For containerized deployments on any host (including those without systemd), a multi-stage [Dockerfile](file:///c:/Users/Bia/source/repos/MeteoDeveloped/MeteoStationDeveloped/Dockerfile) is provided in the repository root.
+
+**Build the image:**
+```shell
+docker build -t meteostation:latest .
+```
+
+**Run the container:**
+Since the host needs access to hardware interfaces (FT232H USB/I²C adapters), you must map the USB and/or I²C devices to the container:
+```shell
+# Running with USB/device access on Linux:
+docker run -d \
+  --name meteostation \
+  -p 5080:5080 \
+  --device /dev/bus/usb \
+  --restart unless-stopped \
+  meteostation:latest
+```
+
+### 3. Linux Systemd Service (Systemd-based Linux only)
+
+For permanent service installation on systemd-compatible Linux systems (e.g. Raspberry Pi OS, Debian, Ubuntu), a unit file is provided at [deploy/systemd/meteostation.service](file:///c:/Users/Bia/source/repos/MeteoDeveloped/MeteoStationDeveloped/deploy/systemd/meteostation.service).
+
+#### Installation Steps:
+
+1. **Publish the App** (e.g. for ARM64):
+   ```shell
+   dotnet run Build.cs publishaot linux-arm64 Release
+   ```
+
+2. **Copy files** to the target application directory:
+   ```shell
+   sudo mkdir -p /opt/meteostation
+   sudo cp -r publish/linux-arm64/* /opt/meteostation/
+   ```
+
+3. **Configure a system user**:
+   ```shell
+   # Create a system user with no login shell
+   sudo useradd -r -s /bin/false meteostation
+   
+   # Change folder ownership
+   sudo chown -R meteostation:meteostation /opt/meteostation
+   ```
+
+4. **Install and enable the service**:
+   ```shell
+   # Copy service file
+   sudo cp deploy/systemd/meteostation.service /etc/systemd/system/
+   
+   # Load, start, and enable service to start on boot
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now meteostation.service
+   ```
+
+5. **Monitor logs & status**:
+   ```shell
+   sudo systemctl status meteostation.service
+   sudo journalctl -u meteostation.service -f
+   ```
 
 ## License
 

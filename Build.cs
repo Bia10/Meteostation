@@ -4,6 +4,8 @@
 
 #:property PublishAot=true
 
+#nullable enable
+
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -53,8 +55,36 @@ switch (command)
         Run("dotnet", ["run", "--project", appProject, "-c", runConfig, .. appArgs], repoRoot);
         return 0;
 
+    case "start":
+        var startRid = commandArgs.FirstOrDefault(a => !a.StartsWith('-')) ?? RuntimeInformation.RuntimeIdentifier;
+        var startArgs = commandArgs.Where(a => a != startRid).ToArray();
+        var publishDir = Path.Combine(repoRoot, "publish", startRid);
+        var exeName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "MeteoStation.Host.exe" : "MeteoStation.Host";
+        var exePath = Path.Combine(publishDir, exeName);
+
+        if (!File.Exists(exePath))
+        {
+            Console.WriteLine($"Published executable not found at '{exePath}'. Publishing first...");
+            Publish([startRid, "Release"], enableNativeAot: false);
+        }
+
+        Console.WriteLine($"Starting published application: {exePath}");
+        Run(exePath, startArgs, publishDir);
+        return 0;
+
+    case "project":
+        if (commandArgs.Length == 0)
+            throw new InvalidOperationException("Specify a project path or project file name.");
+        var projectPath = ResolveProject(commandArgs[0], repoRoot);
+        Run("dotnet", ["run", "--project", projectPath, .. commandArgs.Skip(1)], repoRoot);
+        return 0;
+
     case "publish":
-        Publish(commandArgs);
+        Publish(commandArgs, enableNativeAot: false);
+        return 0;
+
+    case "publishaot":
+        Publish(commandArgs, enableNativeAot: true);
         return 0;
 
     case "format":
@@ -72,7 +102,7 @@ switch (command)
         return 0;
 }
 
-void Publish(string[] arguments)
+void Publish(string[] arguments, bool enableNativeAot)
 {
     var nextArgumentIndex = 0;
     var rid =
@@ -95,6 +125,10 @@ void Publish(string[] arguments)
         publishArgs.Add("-o");
         publishArgs.Add(Path.Combine("publish", rid));
     }
+    if (enableNativeAot)
+    {
+        publishArgs.Add("-p:PublishAot=true");
+    }
 
     publishArgs.AddRange(extraPublishArgs);
     Run("dotnet", publishArgs, repoRoot);
@@ -110,13 +144,10 @@ void Format(string[] arguments)
         repoRoot
     );
 
-    foreach (var project in ProjectFiles(repoRoot))
-    {
-        var projectRelativePath = NormalizeRelativePath(Path.GetRelativePath(repoRoot, project));
-        string[] extraFormatArgs = verify ? ["--no-restore", "--verify-no-changes"] : ["--no-restore"];
-        Run("dotnet", ["format", "style", projectRelativePath, .. extraFormatArgs], repoRoot);
-        Run("dotnet", ["format", "analyzers", projectRelativePath, .. extraFormatArgs], repoRoot);
-    }
+    string[] extraFormatArgs = verify ? ["--no-restore", "--verify-no-changes"] : ["--no-restore"];
+    var solutionRelativePath = NormalizeRelativePath(Path.GetRelativePath(repoRoot, solutionPath));
+    Run("dotnet", ["format", "style", solutionRelativePath, .. extraFormatArgs], repoRoot);
+    Run("dotnet", ["format", "analyzers", solutionRelativePath, .. extraFormatArgs], repoRoot);
 }
 
 void Help()
@@ -130,11 +161,48 @@ Commands:
     test [args]                     Run solution tests with forwarded dotnet test args
     coverage                        Collect Cobertura coverage into artifacts/TestResults/
     run [config] [-- args]          Run the application (default: Debug)
+    project <csproj> [args]         Run any project by path or project file name
     publish [rid] [config] [args]   Publish the app with forwarded dotnet publish args
+    publishaot [rid] [config] [args] Publish the app with Native AOT enabled
+    start [rid] [-- args]           Start/launch the published application binary
     format [check]                  Run CSharpier plus dotnet format style/analyzers
     clean                           Delete artifacts and publish output, then clean the solution
     help                            Show this command list"
     );
+}
+
+static string ResolveProject(string projectArgument, string repoRoot)
+{
+    var directPath = Path.IsPathRooted(projectArgument)
+        ? projectArgument
+        : Path.GetFullPath(Path.Combine(repoRoot, projectArgument));
+
+    if (File.Exists(directPath))
+        return directPath;
+
+    var matches = ProjectFiles(repoRoot)
+        .Where(path => string.Equals(Path.GetFileName(path), projectArgument, StringComparison.OrdinalIgnoreCase))
+        .Concat(
+            ProjectFiles(repoRoot)
+                .Where(path =>
+                    string.Equals(
+                        Path.GetFileNameWithoutExtension(path),
+                        projectArgument,
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                )
+        )
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToArray();
+
+    return matches.Length switch
+    {
+        1 => matches[0],
+        0 => throw new FileNotFoundException($"Could not find project '{projectArgument}'."),
+        _ => throw new InvalidOperationException(
+            $"Project '{projectArgument}' is ambiguous: {string.Join(", ", matches.Select(Path.GetFileName))}"
+        ),
+    };
 }
 
 static void DeleteIfPresent(string path)
