@@ -55,12 +55,6 @@ dotnet run Build.cs -- test -c Release
 dotnet run Build.cs coverage
 ```
 
-### Diagnostics
-
-```shell
-dotnet run --project tools/Ft232hDiagnostics/Ft232hDiagnostics.csproj
-```
-
 ### Native AOT publish examples
 
 ```shell

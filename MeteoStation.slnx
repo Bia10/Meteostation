@@ -42,9 +42,4 @@
     <Project Path="src/Tests/MeteoStation.Rules.Tests/MeteoStation.Rules.Tests.csproj" />
     <Project Path="src/Tests/MeteoStation.Storage.Sqlite.Tests/MeteoStation.Storage.Sqlite.Tests.csproj" />
   </Folder>
-
-  <!-- Tools -->
-  <Folder Name="/Tools/">
-    <Project Path="tools/Ft232hDiagnostics/Ft232hDiagnostics.csproj" />
-  </Folder>
 </Solution>

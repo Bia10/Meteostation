@@ -8,5 +8,10 @@
 
     <!-- Allow unsafe blocks in src by default for interop/low-level -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+
+    <!-- Enforce 100% Native AOT compliance across all source projects -->
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
   </PropertyGroup>
 </Project>

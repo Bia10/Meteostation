@@ -1,9 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <RootNamespace>MeteoStation.Host</RootNamespace>
-    <IsAotCompatible>true</IsAotCompatible>
-    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
-    <EnableAotAnalyzer>true</EnableAotAnalyzer>
     <InvariantGlobalization>true</InvariantGlobalization>
     <EnableDefaultRazorSlices>false</EnableDefaultRazorSlices>
     <RazorSliceProxiesAsRecords>true</RazorSliceProxiesAsRecords>
