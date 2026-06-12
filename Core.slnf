@@ -1,0 +1,9 @@
+{
+  "solution": {
+    "path": "MeteoStation.slnx",
+    "projects": [
+      "src/Core/MeteoStation.Abstractions/MeteoStation.Abstractions.csproj",
+      "src/Core/MeteoStation.Observability/MeteoStation.Observability.csproj"
+    ]
+  }
+}

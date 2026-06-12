@@ -1,0 +1,27 @@
+## Ignore Visual Studio temporary files, build results, and user-specific files
+# Build results
+[Dd]ebug/
+[Dd]ebugGPU/
+[Rr]elease/
+[Rr]eleaseGPU/
+x64/
+x86/
+[Aa]rm/
+[Aa]rm64/
+bin/
+obj/
+
+# Visual Studio cache/options directory
+.vs/
+
+# Centralized build output (UseArtifactsOutput)
+artifacts/
+
+# BenchmarkDotNet local output
+BenchmarkDotNet.Artifacts/
+
+# Publish output
+publish/
+
+# Local launch profiles override
+Properties/launchSettings.local.json
