@@ -54,6 +54,9 @@ This application has different requirements depending on whether you are **devel
 > [!TIP]
 > **Can a Raspberry Pi 2 run it?** Yes! A Raspberry Pi 2 (even the original v1.1 ARMv7) can run the app using the standard JIT runtime. You can publish it using `dotnet run Build.cs publish linux-arm Release -- --self-contained true` so that no .NET runtime needs to be installed on the Pi 2.
 
+> [!WARNING]
+> **Unsupported Hardware (ARMv6)**: Older Broadcom BCM2835 devices like the **Raspberry Pi 1** and the original **Raspberry Pi Zero / Zero W** use the **ARMv6** instruction set. .NET 10 requires a minimum of **ARMv7** for 32-bit compilation, meaning they are **not compatible** and will crash with an illegal instruction error.
+
 #### Minimum Hardware Requirements (Single Device Topology)
 To run the application in a minimal single-device topology:
 1. **1 × Host Device**: Any of the compatible systems above (e.g. Raspberry Pi 2+). RAM consumption is minimal (< 50MB), so 256MB/512MB RAM is plenty.
