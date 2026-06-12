@@ -21,9 +21,46 @@ src/
 
 ## Getting Started
 
-### Prerequisites
+### Prerequisites & Requirements
 
-- [.NET 10.0 SDK](https://dotnet.microsoft.com/download)
+This application has different requirements depending on whether you are **developing** the software or **hosting/running** the application.
+
+#### Development Requirements (Building & Modifying)
+- **Developer Machine**: Windows, macOS, or Linux.
+- **Required Software**: [.NET 10.0 SDK](https://dotnet.microsoft.com/download) (contains the compiler, MSBuild, and tools).
+- **Tooling Setup**: Visual Studio, VS Code, or Rider with C# Dev Kit.
+
+#### Runtime & Host Requirements (Running the App)
+- **Runtime Dependency**:
+  - **Native AOT deployment** (`publishaot` target): **No .NET SDK or Runtime is required** on the host. The output is a self-contained, native executable.
+  - **Self-contained deployment** (`publish` target with `--self-contained true`): **No .NET SDK or Runtime is required** on the host.
+  - **Framework-dependent deployment** (`publish` target): Requires [.NET 10.0 ASP.NET Core Runtime](https://dotnet.microsoft.com/download) installed on the host.
+- **Hardware Integration**:
+  - Physical access to a USB port (for the FT232H adapter).
+  - FTDI drivers installed: D2XX drivers on Windows, or `libftdi` / `libusb` on Linux (with appropriate `udev` rules for non-root USB device access).
+  - *Note*: If no adapter is plugged in, the application will still launch and run, but will log warnings that the sensor hardware was not found.
+
+#### Common Host Compatibility Table
+
+| Host Platform | CPU Architecture | Host OS | Requires .NET Install? | Native AOT Support? | FT232H Hardware Driver / Access |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Development PC (Win/Linux/Mac)** | x86_64 / ARM64 | Windows, Linux, macOS | Yes (**SDK 10.0** required to build) | Yes (for host platform) | FTDI D2XX (Windows) / `libftdi` + `udev` permissions (Linux) |
+| **Raspberry Pi 2 (v1.1)** | ARMv7 (32-bit) | Linux (32-bit) | None if self-contained (`linux-arm`), otherwise **ASP.NET Core 10.0 Runtime** | **No** (32-bit ARM JIT only) | `udev` rule for USB device access |
+| **Raspberry Pi 2 (v1.2) / Pi 3** | ARMv8 (64-bit CPU) | Linux (32-bit OS) | None if self-contained (`linux-arm`), otherwise **ASP.NET Core 10.0 Runtime** | **No** (Running 32-bit OS) | `udev` rule for USB device access |
+| **Raspberry Pi 2 (v1.2) / Pi 3** | ARMv8 (64-bit CPU) | Linux (64-bit OS) | None if self-contained (`linux-arm64` / AOT), otherwise **Runtime** | **Yes** (`publishaot` target) | `udev` rule for USB device access |
+| **Raspberry Pi 4 / Pi 5 / Zero 2 W** | ARMv8/v9 (64-bit) | Linux (64-bit OS) | None if self-contained (`linux-arm64` / AOT), otherwise **Runtime** | **Yes** (`publishaot` target) | `udev` rule for USB device access |
+| **Linux Server / VM / Cloud** | x86_64 / ARM64 | Linux / Docker | None if self-contained / AOT, otherwise **Runtime** | **Yes** | USB passthrough required (if physical sensor needed) |
+
+> [!TIP]
+> **Can a Raspberry Pi 2 run it?** Yes! A Raspberry Pi 2 (even the original v1.1 ARMv7) can run the app using the standard JIT runtime. You can publish it using `dotnet run Build.cs publish linux-arm Release -- --self-contained true` so that no .NET runtime needs to be installed on the Pi 2.
+
+#### Minimum Hardware Requirements (Single Device Topology)
+To run the application in a minimal single-device topology:
+1. **1 × Host Device**: Any of the compatible systems above (e.g. Raspberry Pi 2+). RAM consumption is minimal (< 50MB), so 256MB/512MB RAM is plenty.
+2. **1 × Adafruit FT232H USB/I²C Adapter**: Plugged into the host's USB port.
+3. **1 × BME680 Sensor**: Connected to the FT232H adapter via I²C pins.
+4. **Wiring & Power**: Connecting wires as shown in the [Topologies](#topologies) section.
+
 
 ### Setup
 
