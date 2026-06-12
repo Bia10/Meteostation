@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>MeteoStation.Pipeline.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Core\MeteoStation.Abstractions\MeteoStation.Abstractions.csproj" />
+    <ProjectReference Include="..\..\Application\MeteoStation.Pipeline\MeteoStation.Pipeline.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\MeteoStation.Storage.Jsonl\MeteoStation.Storage.Jsonl.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+</Project>

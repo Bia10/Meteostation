@@ -1,0 +1,19 @@
+@inherits RazorSlice<StationLatestView>
+
+<article class="station-card @MeteoFormatter.CssForQuality(Model.Quality)">
+    <h2>@Model.StationId</h2>
+    <p>@Model.Location</p>
+    <dl>
+        <dt>Temperature</dt><dd>@MeteoFormatter.Format(Model.TemperatureC, Model.Fields.HasFlag(ReadingFieldFlags.Temperature), "0.00") °C</dd>
+        <dt>Humidity</dt><dd>@MeteoFormatter.Format(Model.HumidityPercent, Model.Fields.HasFlag(ReadingFieldFlags.Humidity), "0.00") %</dd>
+        <dt>Pressure</dt><dd>@MeteoFormatter.Format(Model.PressureHPa, Model.Fields.HasFlag(ReadingFieldFlags.Pressure), "0.00") hPa</dd>
+        <dt>Gas resistance</dt><dd>@MeteoFormatter.Format(Model.GasResistanceOhms, Model.Fields.HasFlag(ReadingFieldFlags.GasResistance), "0") Ω</dd>
+        <dt>Gas score</dt><dd>@MeteoFormatter.Format(Model.GasScorePercent, Model.Fields.HasFlag(ReadingFieldFlags.GasResistance | ReadingFieldFlags.Humidity), "0.0") %</dd>
+        <dt>Dew point</dt><dd>@MeteoFormatter.Format(Model.DewPointC, Model.Fields.HasFlag(ReadingFieldFlags.Temperature | ReadingFieldFlags.Humidity), "0.00") °C</dd>
+    </dl>
+    @if (Model.IsWarmup)
+    {
+        <p class="status-warn">Gas sensor warming up</p>
+    }
+    <a href="/stations/@Model.StationId">Details</a>
+</article>

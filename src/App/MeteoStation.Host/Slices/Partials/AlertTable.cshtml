@@ -1,0 +1,18 @@
+@inherits RazorSlice<AlertView[]>
+
+<table>
+<thead><tr><th>Time</th><th>Station</th><th>Severity</th><th>Rule</th><th>Message</th></tr></thead>
+<tbody>
+@for (int i = 0; i < Model.Length; i++)
+{
+    var alert = Model[i];
+    <tr>
+        <td>@alert.ObservedAtUtc.ToString("u", CultureInfo.InvariantCulture)</td>
+        <td>@alert.StationId</td>
+        <td>@alert.Severity</td>
+        <td>@alert.RuleName</td>
+        <td>@alert.Message</td>
+    </tr>
+}
+</tbody>
+</table>

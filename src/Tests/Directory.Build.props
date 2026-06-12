@@ -1,0 +1,21 @@
+<Project>
+  <!-- Import from repo root (skip src/ tier) -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../../'))" />
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <!-- ConfigureAwait not relevant in test code -->
+    <NoWarn>$(NoWarn);CA2007</NoWarn>
+  </PropertyGroup>
+
+  <!-- Exclude all test assemblies from code coverage metrics -->
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverageAttribute" />
+  </ItemGroup>
+
+  <!-- Common test dependencies — every test project gets these automatically -->
+  <ItemGroup>
+    <PackageReference Include="TUnit" />
+    <PackageReference Include="NSubstitute" />
+  </ItemGroup>
+</Project>

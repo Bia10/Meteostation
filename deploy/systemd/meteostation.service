@@ -1,0 +1,14 @@
+[Unit]
+Description=Wired Meteostation
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/meteostation
+ExecStart=/opt/meteostation/MeteoStation.Host
+Restart=always
+RestartSec=5
+User=meteostation
+Environment=DOTNET_ENVIRONMENT=Production
+
+[Install]
+WantedBy=multi-user.target

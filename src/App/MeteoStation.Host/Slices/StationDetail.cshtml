@@ -1,0 +1,21 @@
+@inherits RazorSlice<HistoryView>
+@implements IUsesLayout<Layout, LayoutView>
+
+<h2>Station @Model.StationId</h2>
+@if (Model.Readings.Length == 0)
+{
+    <p>No readings found.</p>
+}
+else
+{
+    var station = Model.Readings[0];
+    <dl class="details">
+        <dt>Temperature</dt><dd>@station.TemperatureC.ToString("0.00", CultureInfo.InvariantCulture) °C</dd>
+        <dt>Humidity</dt><dd>@station.HumidityPercent.ToString("0.00", CultureInfo.InvariantCulture) %</dd>
+        <dt>Pressure</dt><dd>@station.PressureHPa.ToString("0.00", CultureInfo.InvariantCulture) hPa</dd>
+        <dt>Gas</dt><dd>@station.GasResistanceOhms.ToString("0", CultureInfo.InvariantCulture) Ω</dd>
+    </dl>
+    <img src="/charts/temperature.svg?stationId=@station.StationId" alt="Temperature chart">
+}
+
+@functions { public LayoutView LayoutModel => new("Station detail", Model.GeneratedAtUtc, 10); }

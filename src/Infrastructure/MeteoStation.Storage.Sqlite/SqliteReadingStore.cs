@@ -1,0 +1,239 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Threading;
+using System.Threading.Tasks;
+using CsSqlite;
+using MeteoStation.Abstractions.Hardware;
+using MeteoStation.Abstractions.Storage;
+using MeteoStation.Abstractions.Telemetry;
+
+namespace MeteoStation.Storage.Sqlite;
+
+public sealed class SqliteReadingStore : IReadingStore
+{
+    private readonly SqliteConnectionFactory _factory;
+    private readonly SqliteSchemaInitializer _schema;
+    private readonly StringPool _pool = new();
+
+    public SqliteReadingStore(SqliteConnectionFactory factory, SqliteSchemaInitializer schema)
+    {
+        _factory = factory;
+        _schema = schema;
+    }
+
+    public ValueTask InitializeAsync(CancellationToken cancellationToken) => _schema.InitializeAsync(cancellationToken);
+
+    public ValueTask AppendAsync(ProcessedWeatherReading reading, CancellationToken cancellationToken)
+    {
+        using var connection = _factory.Create();
+        connection.OpenAndConfigure();
+        using var command = connection.CreateCommand(
+            """
+INSERT INTO weather_readings
+(station_id, location, adapter_serial, adapter_name, sensor_kind, i2c_address, observed_at_utc, sample_index,
+ temperature_c, humidity_percent, pressure_hpa, gas_resistance_ohms, dew_point_c, absolute_humidity_g_m3,
+ gas_score_percent, pressure_trend_hpa_1h, read_duration_ms, fields, is_warmup, quality)
+VALUES
+($station_id, $location, $adapter_serial, $adapter_name, $sensor_kind, $i2c_address, $observed_at_utc, $sample_index,
+ $temperature_c, $humidity_percent, $pressure_hpa, $gas_resistance_ohms, $dew_point_c, $absolute_humidity_g_m3,
+ $gas_score_percent, $pressure_trend_hpa_1h, $read_duration_ms, $fields, $is_warmup, $quality);
+"""
+        );
+        AddParameters(command, in reading);
+        command.ExecuteNonQuery();
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask<ProcessedWeatherReading[]> GetLatestForAllStationsAsync(CancellationToken cancellationToken)
+    {
+        using var connection = _factory.Create();
+        connection.OpenAndConfigure();
+        using var command = connection.CreateCommand(
+            """
+SELECT wr.station_id, wr.location, wr.adapter_serial, wr.adapter_name, wr.i2c_address, wr.observed_at_utc, wr.sample_index, wr.temperature_c, wr.humidity_percent, wr.pressure_hpa, wr.gas_resistance_ohms, wr.dew_point_c, wr.absolute_humidity_g_m3, wr.gas_score_percent, wr.pressure_trend_hpa_1h, wr.fields, wr.quality, wr.is_warmup, wr.read_duration_ms
+FROM weather_readings wr
+JOIN (
+    SELECT station_id, MAX(observed_at_utc) AS observed_at_utc
+    FROM weather_readings
+    GROUP BY station_id
+) latest ON latest.station_id = wr.station_id AND latest.observed_at_utc = wr.observed_at_utc
+ORDER BY wr.station_id;
+"""
+        );
+        return ValueTask.FromResult<ProcessedWeatherReading[]>(ReadAll(command, 10, cancellationToken));
+    }
+
+    public ValueTask<ProcessedWeatherReading?> GetLatestAsync(string stationId, CancellationToken cancellationToken)
+    {
+        using var connection = _factory.Create();
+        connection.OpenAndConfigure();
+        using var command = connection.CreateCommand(
+            """
+SELECT station_id, location, adapter_serial, adapter_name, i2c_address, observed_at_utc, sample_index, temperature_c, humidity_percent, pressure_hpa, gas_resistance_ohms, dew_point_c, absolute_humidity_g_m3, gas_score_percent, pressure_trend_hpa_1h, fields, quality, is_warmup, read_duration_ms
+FROM weather_readings
+WHERE station_id = $station_id
+ORDER BY observed_at_utc DESC
+LIMIT 1;
+"""
+        );
+        command.Parameters.Add("$station_id", stationId);
+        using var reader = command.ExecuteReader();
+        if (reader.Read())
+        {
+            return ValueTask.FromResult<ProcessedWeatherReading?>(ReadRow(reader));
+        }
+        return ValueTask.FromResult<ProcessedWeatherReading?>(null);
+    }
+
+    public ValueTask<ProcessedWeatherReading[]> QueryAsync(
+        string? stationId,
+        DateTimeOffset fromUtc,
+        DateTimeOffset toUtc,
+        int limit,
+        CancellationToken cancellationToken
+    )
+    {
+        using var connection = _factory.Create();
+        connection.OpenAndConfigure();
+        using var command = connection.CreateCommand(
+            stationId is null
+                ? """
+SELECT station_id, location, adapter_serial, adapter_name, i2c_address, observed_at_utc, sample_index, temperature_c, humidity_percent, pressure_hpa, gas_resistance_ohms, dew_point_c, absolute_humidity_g_m3, gas_score_percent, pressure_trend_hpa_1h, fields, quality, is_warmup, read_duration_ms
+FROM weather_readings
+WHERE observed_at_utc >= $from AND observed_at_utc <= $to
+ORDER BY observed_at_utc DESC
+LIMIT $limit;
+"""
+                : """
+SELECT station_id, location, adapter_serial, adapter_name, i2c_address, observed_at_utc, sample_index, temperature_c, humidity_percent, pressure_hpa, gas_resistance_ohms, dew_point_c, absolute_humidity_g_m3, gas_score_percent, pressure_trend_hpa_1h, fields, quality, is_warmup, read_duration_ms
+FROM weather_readings
+WHERE station_id = $station_id AND observed_at_utc >= $from AND observed_at_utc <= $to
+ORDER BY observed_at_utc DESC
+LIMIT $limit;
+"""
+        );
+        if (stationId is not null)
+        {
+            command.Parameters.Add("$station_id", stationId);
+        }
+        command.Parameters.Add("$from", fromUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.Add("$to", toUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.Add("$limit", limit);
+        return ValueTask.FromResult<ProcessedWeatherReading[]>(ReadAll(command, limit, cancellationToken));
+    }
+
+    public ValueTask<(double PressureHPa, DateTimeOffset ObservedAtUtc)?> GetClosestPressureReadingAsync(
+        string stationId,
+        DateTimeOffset targetTime,
+        TimeSpan maxDifference,
+        CancellationToken cancellationToken
+    )
+    {
+        DateTimeOffset fromUtc = targetTime - maxDifference;
+        DateTimeOffset toUtc = targetTime + maxDifference;
+
+        using var connection = _factory.Create();
+        connection.OpenAndConfigure();
+        using var command = connection.CreateCommand(
+            """
+SELECT pressure_hpa, observed_at_utc FROM weather_readings
+WHERE station_id = $station_id
+  AND observed_at_utc >= $from
+  AND observed_at_utc <= $to
+  AND (fields & 4) <> 0
+ORDER BY ABS(strftime('%s', observed_at_utc) - $target_unix) ASC
+LIMIT 1;
+"""
+        );
+        command.Parameters.Add("$station_id", stationId);
+        command.Parameters.Add("$from", fromUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.Add("$to", toUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.Add("$target_unix", targetTime.ToUnixTimeSeconds());
+
+        using var reader = command.ExecuteReader();
+        if (reader.Read())
+        {
+            double pressure = reader.GetDouble(0);
+            DateTimeOffset observed = reader.GetDateTimeOffset(1);
+            return ValueTask.FromResult<(double PressureHPa, DateTimeOffset ObservedAtUtc)?>((pressure, observed));
+        }
+
+        return ValueTask.FromResult<(double PressureHPa, DateTimeOffset ObservedAtUtc)?>(null);
+    }
+
+    private static void AddParameters(SqliteCommand command, in ProcessedWeatherReading reading)
+    {
+        var parameters = command.Parameters;
+        parameters.Add("$station_id", reading.Endpoint.StationId);
+        parameters.Add("$location", reading.Endpoint.Location);
+        parameters.Add("$adapter_serial", reading.Endpoint.AdapterSerial);
+        parameters.Add("$adapter_name", reading.Endpoint.AdapterName);
+        parameters.Add("$sensor_kind", reading.Endpoint.Kind.ToCachedString());
+        parameters.Add("$i2c_address", reading.Endpoint.I2cAddress);
+        parameters.Add(
+            "$observed_at_utc",
+            reading.ObservedAtUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)
+        );
+        parameters.Add("$sample_index", reading.SampleIndex);
+        parameters.Add("$temperature_c", reading.TemperatureC);
+        parameters.Add("$humidity_percent", reading.HumidityPercent);
+        parameters.Add("$pressure_hpa", reading.PressureHPa);
+        parameters.Add("$gas_resistance_ohms", reading.GasResistanceOhms);
+        parameters.Add("$dew_point_c", reading.DewPointC);
+        parameters.Add("$absolute_humidity_g_m3", reading.AbsoluteHumidityGM3);
+        parameters.Add("$gas_score_percent", reading.GasScorePercent);
+        if (reading.PressureTrendHPa1h is not null)
+        {
+            parameters.Add("$pressure_trend_hpa_1h", reading.PressureTrendHPa1h.Value);
+        }
+        parameters.Add("$read_duration_ms", reading.ReadDurationMs);
+        parameters.Add("$fields", (int)reading.Fields);
+        parameters.Add("$is_warmup", reading.IsWarmup ? 1 : 0);
+        parameters.Add("$quality", reading.Quality.ToCachedString());
+    }
+
+    private ProcessedWeatherReading[] ReadAll(SqliteCommand command, int capacity, CancellationToken cancellationToken)
+    {
+        List<ProcessedWeatherReading> rows = capacity > 0 ? new(capacity) : [];
+        using var reader = command.ExecuteReader();
+
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            rows.Add(ReadRow(reader));
+        }
+
+        return [.. rows];
+    }
+
+    private ProcessedWeatherReading ReadRow(SqliteReader r)
+    {
+        var endpoint = new SensorEndpoint(
+            r.GetPooledString(0, _pool),
+            r.GetPooledString(1, _pool),
+            r.GetPooledString(2, _pool),
+            r.GetPooledString(3, _pool),
+            (byte)r.GetInt(4),
+            SensorKind.Bme680
+        );
+
+        return new ProcessedWeatherReading(
+            endpoint,
+            r.GetDateTimeOffset(5),
+            r.GetInt64(6),
+            r.GetDouble(7),
+            r.GetDouble(8),
+            r.GetDouble(9),
+            r.GetDouble(10),
+            r.GetDouble(11),
+            r.GetDouble(12),
+            r.GetDouble(13),
+            r.GetColumnType(14) == SqliteType.Null ? null : r.GetDouble(14),
+            (ReadingFieldFlags)r.GetInt(15),
+            EnumStringCache.ParseReadingQuality(r.GetPooledString(16, _pool)),
+            r.GetInt(17) != 0,
+            r.GetDouble(18)
+        );
+    }
+}

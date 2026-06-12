@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>MeteoStation.Rules.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Core\MeteoStation.Abstractions\MeteoStation.Abstractions.csproj" />
+    <ProjectReference Include="..\..\Config\MeteoStation.Configuration\MeteoStation.Configuration.csproj" />
+    <ProjectReference Include="..\..\Domain\MeteoStation.Rules\MeteoStation.Rules.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+</Project>

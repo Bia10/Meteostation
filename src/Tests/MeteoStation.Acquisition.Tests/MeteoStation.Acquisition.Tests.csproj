@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>MeteoStation.Acquisition.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Core\MeteoStation.Abstractions\MeteoStation.Abstractions.csproj" />
+    <ProjectReference Include="..\..\Config\MeteoStation.Configuration\MeteoStation.Configuration.csproj" />
+    <ProjectReference Include="..\..\Application\MeteoStation.Pipeline\MeteoStation.Pipeline.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\MeteoStation.Acquisition\MeteoStation.Acquisition.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\MeteoStation.Storage.Jsonl\MeteoStation.Storage.Jsonl.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>MeteoStation.Host</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <EnableDefaultRazorSlices>false</EnableDefaultRazorSlices>
+    <RazorSliceProxiesAsRecords>true</RazorSliceProxiesAsRecords>
+    <EnableRequestDelegateGenerator>true</EnableRequestDelegateGenerator>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Update="wwwroot\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <RazorSlice Include="Slices\**\*.cshtml" Exclude="Slices\**\_ViewImports.cshtml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Core\MeteoStation.Abstractions\MeteoStation.Abstractions.csproj" />
+    <ProjectReference Include="..\..\Core\MeteoStation.Observability\MeteoStation.Observability.csproj" />
+    <ProjectReference Include="..\..\Config\MeteoStation.Configuration\MeteoStation.Configuration.csproj" />
+    <ProjectReference Include="..\..\Domain\MeteoStation.Rules\MeteoStation.Rules.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\MeteoStation.Acquisition\MeteoStation.Acquisition.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\MeteoStation.Hardware.Ft232h\MeteoStation.Hardware.Ft232h.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\MeteoStation.Hardware.Sensors\MeteoStation.Hardware.Sensors.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\MeteoStation.Storage.Jsonl\MeteoStation.Storage.Jsonl.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\MeteoStation.Storage.Sqlite\MeteoStation.Storage.Sqlite.csproj" />
+    <ProjectReference Include="..\..\Application\MeteoStation.Pipeline\MeteoStation.Pipeline.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="RazorSlices" />
+    <PackageReference Include="ZLogger" />
+  </ItemGroup>
+</Project>

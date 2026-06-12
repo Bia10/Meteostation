@@ -1,0 +1,7 @@
+@inherits RazorSlice<AlertListView>
+@implements IUsesLayout<Layout, LayoutView>
+
+<h2>Alerts</h2>
+@(await RenderPartialAsync<AlertTable, AlertView[]>(Model.Alerts))
+
+@functions { public LayoutView LayoutModel => new("Alerts", Model.GeneratedAtUtc, 10); }

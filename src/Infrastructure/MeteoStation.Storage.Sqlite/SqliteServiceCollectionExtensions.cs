@@ -1,0 +1,19 @@
+using MeteoStation.Abstractions.Storage;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace MeteoStation.Storage.Sqlite;
+
+public static class SqliteServiceCollectionExtensions
+{
+    public static IServiceCollection AddMeteoStationSqliteStorage(this IServiceCollection services)
+    {
+        services.AddSingleton<SqliteConnectionFactory>();
+        services.AddSingleton<SqliteSchemaInitializer>();
+        services.AddSingleton<IReadingStore, SqliteReadingStore>();
+        services.AddSingleton<IAlertStore, SqliteAlertStore>();
+        services.AddSingleton<IStatusStore, SqliteStatusStore>();
+        services.AddHealthChecks().AddCheck<StorageHealthCheck>("storage");
+        services.AddHostedService<StorageRetentionWorker>();
+        return services;
+    }
+}

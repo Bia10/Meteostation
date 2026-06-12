@@ -1,0 +1,22 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { margin: 0; line-height: 1.5; }
+.site-header { padding: 1rem; border-bottom: 1px solid #8885; }
+.site-header h1 { margin: 0 0 .5rem; }
+nav { display: flex; gap: 1rem; flex-wrap: wrap; }
+main { padding: 1rem; max-width: 1200px; margin: auto; }
+.site-footer { padding: 1rem; border-top: 1px solid #8885; }
+.summary, .reading-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; }
+.card, .station-card { border: 1px solid #8885; border-radius: .75rem; padding: 1rem; }
+.card strong { display: block; font-size: 2rem; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: .25rem 1rem; }
+dt { font-weight: 700; }
+dd { margin: 0; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: .5rem; border-bottom: 1px solid #8885; text-align: left; }
+.toolbar { display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.status-warn, .quality-warmup { color: #9a6700; font-weight: 700; }
+.quality-good { border-color: #16833a; }
+.quality-warn { border-color: #9a6700; }
+.quality-bad { border-color: #aa1111; }
+.charts { margin-block: 1rem; }
+.charts img { width: min(100%, 720px); display: block; margin-block: 1rem; border: 1px solid #8885; }

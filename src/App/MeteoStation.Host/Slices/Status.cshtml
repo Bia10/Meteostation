@@ -1,0 +1,28 @@
+@inherits RazorSlice<StatusView>
+@implements IUsesLayout<Layout, LayoutView>
+
+<h2>Status</h2>
+<p class="status-msg"><strong>System Status:</strong> @Model.Message</p>
+
+<h3>Adapters</h3>
+@(await RenderPartialAsync<AdapterStatusTable, AdapterStatusView[]>(Model.Adapters))
+
+<h3>Sensors</h3>
+<table>
+<thead><tr><th>Station</th><th>Location</th><th>I²C Address</th><th>Quality</th><th>Last Seen</th></tr></thead>
+<tbody>
+@for (int i = 0; i < Model.Stations.Length; i++)
+{
+    var station = Model.Stations[i];
+    <tr>
+        <td><a href="/stations/@station.StationId">@station.StationId</a></td>
+        <td>@station.Location</td>
+        <td>0x@station.I2cAddress.ToString("X2", CultureInfo.InvariantCulture)</td>
+        <td>@station.Quality</td>
+        <td>@station.ObservedAtUtc.ToString("u", CultureInfo.InvariantCulture)</td>
+    </tr>
+}
+</tbody>
+</table>
+
+@functions { public LayoutView LayoutModel => new("Status", Model.GeneratedAtUtc, 10); }

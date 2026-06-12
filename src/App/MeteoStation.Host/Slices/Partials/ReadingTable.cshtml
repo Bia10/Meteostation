@@ -1,0 +1,20 @@
+@inherits RazorSlice<StationLatestView[]>
+
+<table>
+<thead><tr><th>Time</th><th>Station</th><th>Temp</th><th>RH</th><th>Pressure</th><th>Gas</th><th>Quality</th></tr></thead>
+<tbody>
+@for (int i = 0; i < Model.Length; i++)
+{
+    var r = Model[i];
+    <tr>
+        <td>@r.ObservedAtUtc.ToString("u", CultureInfo.InvariantCulture)</td>
+        <td>@r.StationId</td>
+        <td>@r.TemperatureC.ToString("0.00", CultureInfo.InvariantCulture)</td>
+        <td>@r.HumidityPercent.ToString("0.00", CultureInfo.InvariantCulture)</td>
+        <td>@r.PressureHPa.ToString("0.00", CultureInfo.InvariantCulture)</td>
+        <td>@r.GasResistanceOhms.ToString("0", CultureInfo.InvariantCulture)</td>
+        <td>@r.Quality</td>
+    </tr>
+}
+</tbody>
+</table>

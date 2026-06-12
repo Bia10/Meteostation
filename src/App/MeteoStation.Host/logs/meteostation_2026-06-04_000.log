@@ -1,0 +1,142 @@
+[2026-06-04 12:20:57.545] [INF] [Program] Starting MeteoStation host initialization...
+[2026-06-04 12:20:57.614] [INF] [Program] MeteoStation configuration built successfully.
+[2026-06-04 12:20:57.632] [INF] [Program] MeteoStation app is running...
+[2026-06-04 12:20:57.685] [INF] [Microsoft.Hosting.Lifetime] Now listening on: http://localhost:5080
+[2026-06-04 12:20:57.686] [INF] [Microsoft.Hosting.Lifetime] Application started. Press Ctrl+C to shut down.
+[2026-06-04 12:20:57.686] [INF] [Microsoft.Hosting.Lifetime] Hosting environment: Production
+[2026-06-04 12:20:57.686] [INF] [Microsoft.Hosting.Lifetime] Content root path: C:\Users\Bia\source\repos\MeteoDeveloped\MeteoStationDeveloped\src\MeteoStation.Host
+[2026-06-04 12:20:57.702] [ERR] [Microsoft.Extensions.Hosting.Internal.Host] BackgroundService failed
+Microsoft.Data.Sqlite.SqliteException: SQLite Error 1: 'near ""
+CREATE TABLE IF NOT EXISTS weather_readings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    station_id TEXT NOT NULL,
+    location TEXT NOT NULL,
+    adapter_serial TEXT NOT NULL,
+    adapter_name TEXT NOT NULL,
+    sensor_kind TEXT NOT NULL,
+    i2c_address INTEGER NOT NULL,
+    observed_at_utc TEXT NOT NULL,
+    sample_index INTEGER NOT NULL,
+    temperature_c REAL NOT NULL,
+    humidity_percent REAL NOT NULL,
+    pressure_hpa REAL NOT NULL,
+    gas_resistance_ohms REAL NOT NULL,
+    dew_point_c REAL NOT NULL,
+    absolute_humidity_g_m3 REAL NOT NULL,
+    pressure_trend_hpa_1h REAL NULL,
+    read_duration_ms REAL NOT NULL,
+    fields INTEGER NOT NULL,
+    is_warmup INTEGER NOT NULL,
+    quality TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_weather_readings_station_time ON weather_readings(station_id, observed_at_utc);
+CREATE INDEX IF NOT EXISTS ix_weather_readings_time ON weather_readings(observed_at_utc);
+CREATE TABLE IF NOT EXISTS alert_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    station_id TEXT NOT NULL,
+    observed_at_utc TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    rule_name TEXT NOT NULL,
+    message TEXT NOT NULL,
+    value REAL NULL,
+    threshold REAL NULL
+);
+CREATE INDEX IF NOT EXISTS ix_alert_events_station_time ON alert_events(station_id, observed_at_utc);
+CREATE TABLE IF NOT EXISTS sensor_status (
+    station_id TEXT PRIMARY KEY,
+    adapter_serial TEXT NOT NULL,
+    i2c_address INTEGER NOT NULL,
+    last_seen_utc TEXT NULL,
+    last_success_utc TEXT NULL,
+    last_error_utc TEXT NULL,
+    last_error TEXT NULL,
+    consecutive_failures INTEGER NOT NULL,
+    state TEXT NOT NULL
+);
+"": syntax error'.
+   at Microsoft.Data.Sqlite.SqliteException.ThrowExceptionForRC(Int32 rc, sqlite3 db)
+   at Microsoft.Data.Sqlite.SqliteCommand.PrepareAndEnumerateStatements()+MoveNext()
+   at Microsoft.Data.Sqlite.SqliteCommand.GetStatements()+MoveNext()
+   at Microsoft.Data.Sqlite.SqliteDataReader.NextResult()
+   at Microsoft.Data.Sqlite.SqliteCommand.ExecuteReader(CommandBehavior behavior)
+   at Microsoft.Data.Sqlite.SqliteCommand.ExecuteReader()
+   at Microsoft.Data.Sqlite.SqliteCommand.ExecuteNonQuery()
+   at System.Data.Common.DbCommand.ExecuteNonQueryAsync(CancellationToken cancellationToken)
+--- End of stack trace from previous location ---
+   at MeteoStation.Storage.Sqlite.SqliteSchemaInitializer.InitializeAsync(CancellationToken cancellationToken) in C:\Users\Bia\source\repos\MeteoDeveloped\MeteoStationDeveloped\src\MeteoStation.Storage.Sqlite\SqliteSchemaInitializer.cs:line 17
+   at MeteoStation.Storage.Sqlite.SqliteSchemaInitializer.InitializeAsync(CancellationToken cancellationToken) in C:\Users\Bia\source\repos\MeteoDeveloped\MeteoStationDeveloped\src\MeteoStation.Storage.Sqlite\SqliteSchemaInitializer.cs:line 17
+   at MeteoStation.Storage.Sqlite.SqliteSchemaInitializer.InitializeAsync(CancellationToken cancellationToken) in C:\Users\Bia\source\repos\MeteoDeveloped\MeteoStationDeveloped\src\MeteoStation.Storage.Sqlite\SqliteSchemaInitializer.cs:line 17
+   at MeteoStation.Acquisition.AdapterFleetService.ExecuteAsync(CancellationToken stoppingToken) in C:\Users\Bia\source\repos\MeteoDeveloped\MeteoStationDeveloped\src\MeteoStation.Acquisition\AdapterFleetService.cs:line 37
+   at Microsoft.Extensions.Hosting.Internal.Host.TryExecuteBackgroundServiceAsync(BackgroundService backgroundService)
+[2026-06-04 12:20:57.702] [CRI] [Microsoft.Extensions.Hosting.Internal.Host] The HostOptions.BackgroundServiceExceptionBehavior is configured to StopHost. A BackgroundService has thrown an unhandled exception, and the IHost instance is stopping. To avoid this behavior, configure this to Ignore; however the BackgroundService will not be restarted.
+Microsoft.Data.Sqlite.SqliteException: SQLite Error 1: 'near ""
+CREATE TABLE IF NOT EXISTS weather_readings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    station_id TEXT NOT NULL,
+    location TEXT NOT NULL,
+    adapter_serial TEXT NOT NULL,
+    adapter_name TEXT NOT NULL,
+    sensor_kind TEXT NOT NULL,
+    i2c_address INTEGER NOT NULL,
+    observed_at_utc TEXT NOT NULL,
+    sample_index INTEGER NOT NULL,
+    temperature_c REAL NOT NULL,
+    humidity_percent REAL NOT NULL,
+    pressure_hpa REAL NOT NULL,
+    gas_resistance_ohms REAL NOT NULL,
+    dew_point_c REAL NOT NULL,
+    absolute_humidity_g_m3 REAL NOT NULL,
+    pressure_trend_hpa_1h REAL NULL,
+    read_duration_ms REAL NOT NULL,
+    fields INTEGER NOT NULL,
+    is_warmup INTEGER NOT NULL,
+    quality TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_weather_readings_station_time ON weather_readings(station_id, observed_at_utc);
+CREATE INDEX IF NOT EXISTS ix_weather_readings_time ON weather_readings(observed_at_utc);
+CREATE TABLE IF NOT EXISTS alert_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    station_id TEXT NOT NULL,
+    observed_at_utc TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    rule_name TEXT NOT NULL,
+    message TEXT NOT NULL,
+    value REAL NULL,
+    threshold REAL NULL
+);
+CREATE INDEX IF NOT EXISTS ix_alert_events_station_time ON alert_events(station_id, observed_at_utc);
+CREATE TABLE IF NOT EXISTS sensor_status (
+    station_id TEXT PRIMARY KEY,
+    adapter_serial TEXT NOT NULL,
+    i2c_address INTEGER NOT NULL,
+    last_seen_utc TEXT NULL,
+    last_success_utc TEXT NULL,
+    last_error_utc TEXT NULL,
+    last_error TEXT NULL,
+    consecutive_failures INTEGER NOT NULL,
+    state TEXT NOT NULL
+);
+"": syntax error'.
+   at Microsoft.Data.Sqlite.SqliteException.ThrowExceptionForRC(Int32 rc, sqlite3 db)
+   at Microsoft.Data.Sqlite.SqliteCommand.PrepareAndEnumerateStatements()+MoveNext()
+   at Microsoft.Data.Sqlite.SqliteCommand.GetStatements()+MoveNext()
+   at Microsoft.Data.Sqlite.SqliteDataReader.NextResult()
+   at Microsoft.Data.Sqlite.SqliteCommand.ExecuteReader(CommandBehavior behavior)
+   at Microsoft.Data.Sqlite.SqliteCommand.ExecuteReader()
+   at Microsoft.Data.Sqlite.SqliteCommand.ExecuteNonQuery()
+   at System.Data.Common.DbCommand.ExecuteNonQueryAsync(CancellationToken cancellationToken)
+--- End of stack trace from previous location ---
+   at MeteoStation.Storage.Sqlite.SqliteSchemaInitializer.InitializeAsync(CancellationToken cancellationToken) in C:\Users\Bia\source\repos\MeteoDeveloped\MeteoStationDeveloped\src\MeteoStation.Storage.Sqlite\SqliteSchemaInitializer.cs:line 17
+   at MeteoStation.Storage.Sqlite.SqliteSchemaInitializer.InitializeAsync(CancellationToken cancellationToken) in C:\Users\Bia\source\repos\MeteoDeveloped\MeteoStationDeveloped\src\MeteoStation.Storage.Sqlite\SqliteSchemaInitializer.cs:line 17
+   at MeteoStation.Storage.Sqlite.SqliteSchemaInitializer.InitializeAsync(CancellationToken cancellationToken) in C:\Users\Bia\source\repos\MeteoDeveloped\MeteoStationDeveloped\src\MeteoStation.Storage.Sqlite\SqliteSchemaInitializer.cs:line 17
+   at MeteoStation.Acquisition.AdapterFleetService.ExecuteAsync(CancellationToken stoppingToken) in C:\Users\Bia\source\repos\MeteoDeveloped\MeteoStationDeveloped\src\MeteoStation.Acquisition\AdapterFleetService.cs:line 37
+   at Microsoft.Extensions.Hosting.Internal.Host.TryExecuteBackgroundServiceAsync(BackgroundService backgroundService)
+[2026-06-04 12:20:57.702] [INF] [Microsoft.Hosting.Lifetime] Application is shutting down...
+[2026-06-04 12:21:48.810] [INF] [Program] Starting MeteoStation host initialization...
+[2026-06-04 12:21:48.879] [INF] [Program] MeteoStation configuration built successfully.
+[2026-06-04 12:21:48.892] [INF] [Program] MeteoStation app is running...
+[2026-06-04 12:21:48.948] [INF] [Microsoft.Hosting.Lifetime] Now listening on: http://localhost:5080
+[2026-06-04 12:21:48.948] [INF] [Microsoft.Hosting.Lifetime] Application started. Press Ctrl+C to shut down.
+[2026-06-04 12:21:48.948] [INF] [Microsoft.Hosting.Lifetime] Hosting environment: Production
+[2026-06-04 12:21:48.948] [INF] [Microsoft.Hosting.Lifetime] Content root path: C:\Users\Bia\source\repos\MeteoDeveloped\MeteoStationDeveloped\src\MeteoStation.Host
+[2026-06-04 12:21:49.014] [WRN] [MeteoStation.Acquisition.AdapterFleetService] Configured FT232H adapter FT1LWXOI was not found

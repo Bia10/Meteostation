@@ -1,0 +1,32 @@
+@inherits RazorLayoutSlice<LayoutView>
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>@Model.Title</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    @if (Model.RefreshSeconds > 0)
+    {
+        <meta http-equiv="refresh" content="@Model.RefreshSeconds">
+    }
+    <link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<header class="site-header">
+    <h1>Wired Meteostation</h1>
+    <nav>
+        <a href="/">Dashboard</a>
+        <a href="/stations">Stations</a>
+        <a href="/history">History</a>
+        <a href="/alerts">Alerts</a>
+        <a href="/status">Status</a>
+    </nav>
+</header>
+<main>
+    @await RenderBodyAsync()
+</main>
+<footer class="site-footer">
+    <small>Generated at @Model.GeneratedAtUtc.ToString("u", CultureInfo.InvariantCulture)</small>
+</footer>
+</body>
+</html>

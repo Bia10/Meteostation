@@ -1,0 +1,49 @@
+@inherits RazorSlice<DashboardView>
+@implements IUsesLayout<Layout, LayoutView>
+
+<section class="summary">
+    <article class="card"><strong>@Model.AdapterCount</strong><span>FT232H adapters</span></article>
+    <article class="card"><strong>@Model.HealthySensorCount / @Model.ConfiguredSensorCount</strong><span>healthy sensors</span></article>
+    <article class="card"><strong>@Model.ActiveAlerts.Length</strong><span>recent alerts</span></article>
+</section>
+
+<section class="charts">
+    <h2>Charts</h2>
+    @if (Model.Stations.Length > 0)
+    {
+        var firstStationId = Model.Stations[0].StationId;
+        <h3>Station: @firstStationId</h3>
+        <div class="chart-group">
+            <img src="/charts/temperature.svg?stationId=@firstStationId" alt="Temperature chart">
+            <img src="/charts/humidity.svg?stationId=@firstStationId" alt="Humidity chart">
+            <img src="/charts/pressure.svg?stationId=@firstStationId" alt="Pressure chart">
+        </div>
+    }
+    else
+    {
+        <p>No active stations to display charts.</p>
+    }
+</section>
+
+<section class="reading-grid">
+@for (int i = 0; i < Model.Stations.Length; i++)
+{
+    @(await RenderPartialAsync<StationCard, StationLatestView>(Model.Stations[i]))
+}
+</section>
+
+<section class="alerts-section">
+    <h2>Recent Alerts</h2>
+    @if (Model.ActiveAlerts.Length > 0)
+    {
+        @(await RenderPartialAsync<AlertTable, AlertView[]>(Model.ActiveAlerts))
+    }
+    else
+    {
+        <p>No recent alerts.</p>
+    }
+</section>
+
+@functions {
+    public LayoutView LayoutModel => new("Wired Meteostation", Model.GeneratedAtUtc, 10);
+}

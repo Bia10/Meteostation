@@ -1,0 +1,12 @@
+@inherits RazorSlice<DashboardView>
+@implements IUsesLayout<Layout, LayoutView>
+
+<h2>Stations</h2>
+<section class="reading-grid">
+@for (int i = 0; i < Model.Stations.Length; i++)
+{
+    @(await RenderPartialAsync<StationCard, StationLatestView>(Model.Stations[i]))
+}
+</section>
+
+@functions { public LayoutView LayoutModel => new("Stations", Model.GeneratedAtUtc, 10); }

@@ -1,0 +1,224 @@
+#!/usr/bin/env dotnet
+// Task runner for MeteoStation
+// Usage: dotnet run Build.cs <command> [args]
+
+#:property PublishAot=true
+
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+var repoRoot = RepoRoot();
+var solutionPath = Path.Combine(repoRoot, "MeteoStation.slnx");
+var coverageOutputDirectory = Path.Combine(repoRoot, "artifacts", "TestResults");
+var appProject = Path.Combine("src", "App", "MeteoStation.Host", "MeteoStation.Host.csproj");
+var command = args.FirstOrDefault()?.ToLowerInvariant() ?? "help";
+var commandArgs = args.Skip(1).ToArray();
+
+switch (command)
+{
+    case "build":
+        var buildConfig = commandArgs.FirstOrDefault(a => !a.StartsWith('-')) ?? "Debug";
+        Run("dotnet", ["build", solutionPath, "-c", buildConfig], repoRoot);
+        return 0;
+
+    case "test":
+        Run("dotnet", ["test", solutionPath, .. commandArgs], repoRoot);
+        return 0;
+
+    case "coverage":
+        Directory.CreateDirectory(coverageOutputDirectory);
+        Run(
+            "dotnet",
+            [
+                "test",
+                solutionPath,
+                "-c",
+                "Release",
+                "--coverage",
+                "--coverage-output-format",
+                "cobertura",
+                "--coverage-output",
+                "coverage.cobertura.xml",
+            ],
+            repoRoot
+        );
+        CopyCoverageFiles(repoRoot, coverageOutputDirectory);
+        return 0;
+
+    case "run":
+        var runConfig = commandArgs.Length > 0 && !commandArgs[0].StartsWith('-') ? commandArgs[0] : "Debug";
+        var appArgs =
+            commandArgs.Length > 0 && !commandArgs[0].StartsWith('-') ? commandArgs.Skip(1).ToArray() : commandArgs;
+        Run("dotnet", ["run", "--project", appProject, "-c", runConfig, .. appArgs], repoRoot);
+        return 0;
+
+    case "publish":
+        Publish(commandArgs);
+        return 0;
+
+    case "format":
+        Format(commandArgs);
+        return 0;
+
+    case "clean":
+        DeleteIfPresent(Path.Combine(repoRoot, "artifacts"));
+        DeleteIfPresent(Path.Combine(repoRoot, "publish"));
+        Run("dotnet", ["clean", solutionPath], repoRoot);
+        return 0;
+
+    default:
+        Help();
+        return 0;
+}
+
+void Publish(string[] arguments)
+{
+    var nextArgumentIndex = 0;
+    var rid =
+        arguments.ElementAtOrDefault(nextArgumentIndex) is { } ridArg && !ridArg.StartsWith('-')
+            ? arguments[nextArgumentIndex++]
+            : RuntimeInformation.RuntimeIdentifier;
+    var publishConfig =
+        arguments.ElementAtOrDefault(nextArgumentIndex) is { } configArg && !configArg.StartsWith('-')
+            ? arguments[nextArgumentIndex++]
+            : "Release";
+    var extraPublishArgs = arguments.Skip(nextArgumentIndex).ToArray();
+    var hasExplicitOutput = extraPublishArgs.Any(static arg =>
+        string.Equals(arg, "-o", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(arg, "--output", StringComparison.OrdinalIgnoreCase)
+    );
+
+    List<string> publishArgs = ["publish", appProject, "-c", publishConfig, "-r", rid];
+    if (!hasExplicitOutput)
+    {
+        publishArgs.Add("-o");
+        publishArgs.Add(Path.Combine("publish", rid));
+    }
+
+    publishArgs.AddRange(extraPublishArgs);
+    Run("dotnet", publishArgs, repoRoot);
+}
+
+void Format(string[] arguments)
+{
+    var verify = arguments.Length > 0 && string.Equals(arguments[0], "check", StringComparison.OrdinalIgnoreCase);
+    Run("dotnet", ["tool", "restore"], repoRoot);
+    Run(
+        "dotnet",
+        verify ? ["tool", "run", "csharpier", "--", "check", "."] : ["tool", "run", "csharpier", "--", "format", "."],
+        repoRoot
+    );
+
+    foreach (var project in ProjectFiles(repoRoot))
+    {
+        var projectRelativePath = NormalizeRelativePath(Path.GetRelativePath(repoRoot, project));
+        string[] extraFormatArgs = verify ? ["--no-restore", "--verify-no-changes"] : ["--no-restore"];
+        Run("dotnet", ["format", "style", projectRelativePath, .. extraFormatArgs], repoRoot);
+        Run("dotnet", ["format", "analyzers", projectRelativePath, .. extraFormatArgs], repoRoot);
+    }
+}
+
+void Help()
+{
+    Console.WriteLine(
+        @"Usage: dotnet run Build.cs <command> [args]
+       dotnet run Build.cs -- <command> [args]   (use -- when forwarding option-style args)
+
+Commands:
+    build [config]                  Build the solution (default: Debug)
+    test [args]                     Run solution tests with forwarded dotnet test args
+    coverage                        Collect Cobertura coverage into artifacts/TestResults/
+    run [config] [-- args]          Run the application (default: Debug)
+    publish [rid] [config] [args]   Publish the app with forwarded dotnet publish args
+    format [check]                  Run CSharpier plus dotnet format style/analyzers
+    clean                           Delete artifacts and publish output, then clean the solution
+    help                            Show this command list"
+    );
+}
+
+static void DeleteIfPresent(string path)
+{
+    if (!Directory.Exists(path))
+        return;
+
+    Directory.Delete(path, recursive: true);
+    Console.WriteLine($"Deleted {path}");
+}
+
+static IEnumerable<string> ProjectFiles(string repoRoot) =>
+    Directory
+        .EnumerateFiles(repoRoot, "*.csproj", SearchOption.AllDirectories)
+        .Where(path =>
+            !path.Contains(
+                $"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}",
+                StringComparison.OrdinalIgnoreCase
+            )
+        )
+        .Where(path =>
+            !path.Contains(
+                $"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}",
+                StringComparison.OrdinalIgnoreCase
+            )
+        );
+
+static void CopyCoverageFiles(string repoRoot, string targetDirectory)
+{
+    var binDir = Path.Combine(repoRoot, "artifacts", "bin");
+    if (!Directory.Exists(binDir))
+        return;
+
+    foreach (var dir in Directory.GetDirectories(binDir, "*Tests", SearchOption.AllDirectories))
+    {
+        var projectName = Path.GetFileName(dir);
+        var testResultsDir = Path.Combine(dir, "release", "TestResults");
+        if (!Directory.Exists(testResultsDir))
+        {
+            testResultsDir = Path.Combine(dir, "debug", "TestResults");
+        }
+        if (!Directory.Exists(testResultsDir))
+            continue;
+
+        foreach (var file in Directory.GetFiles(testResultsDir, "*.cobertura.xml"))
+        {
+            var destFile = Path.Combine(targetDirectory, $"{projectName}.coverage.cobertura.xml");
+            File.Copy(file, destFile, overwrite: true);
+            Console.WriteLine($"Copied coverage for {projectName} to {destFile}");
+        }
+    }
+}
+
+static void Run(string executable, IEnumerable<string> arguments, string workingDirectory)
+{
+    var argumentList = arguments.ToArray();
+    Console.WriteLine();
+    Console.WriteLine($"> {executable} {string.Join(' ', argumentList.Select(EscapeArgument))}");
+
+    var processStartInfo = new ProcessStartInfo(executable)
+    {
+        WorkingDirectory = workingDirectory,
+        UseShellExecute = false,
+    };
+
+    foreach (var argument in argumentList)
+    {
+        processStartInfo.ArgumentList.Add(argument);
+    }
+
+    using var process =
+        Process.Start(processStartInfo) ?? throw new InvalidOperationException($"Failed to start '{executable}'.");
+    process.WaitForExit();
+    if (process.ExitCode != 0)
+    {
+        throw new InvalidOperationException($"Command failed with exit code {process.ExitCode}: {executable}");
+    }
+}
+
+static string EscapeArgument(string argument) =>
+    argument.Contains(' ', StringComparison.Ordinal) || argument.Contains('"', StringComparison.Ordinal)
+        ? $"\"{argument.Replace("\"", "\\\"", StringComparison.Ordinal)}\""
+        : argument;
+
+static string NormalizeRelativePath(string path) => path.Replace('\\', '/');
+
+static string RepoRoot([CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;

@@ -1,0 +1,12 @@
+<Project>
+  <!-- Import the parent (repo root) Directory.Build.props -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <PropertyGroup>
+    <!-- No source project is a NuGet package by default -->
+    <IsPackable>false</IsPackable>
+
+    <!-- Allow unsafe blocks in src by default for interop/low-level -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+</Project>
