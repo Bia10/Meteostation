@@ -1,9 +1,8 @@
-using System.Linq;
-
 namespace MeteoStation.Host.UiModels;
 
 public sealed record DashboardView(
     DateTimeOffset GeneratedAtUtc,
+    bool TextGlowEnabled,
     DashboardHostView Host,
     int AdapterCount,
     int ActiveAdapterCount,
@@ -31,7 +30,22 @@ public readonly record struct DashboardAdapterView(
     DashboardSensorView[] Sensors
 )
 {
-    public int ReportingSensorCount => Sensors.Count(static sensor => sensor.IsReporting);
+    public int ReportingSensorCount
+    {
+        get
+        {
+            int reportingSensorCount = 0;
+            for (int sensorIndex = 0; sensorIndex < Sensors.Length; sensorIndex++)
+            {
+                if (Sensors[sensorIndex].IsReporting)
+                {
+                    reportingSensorCount++;
+                }
+            }
+
+            return reportingSensorCount;
+        }
+    }
 }
 
 public readonly record struct DashboardSensorView(

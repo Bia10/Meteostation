@@ -62,15 +62,15 @@
         <section class="station-vitals" aria-label="Current station vitals">
             <article class="vital-card vital-heat">
                 <span>Temperature</span>
-                <strong>@MeteoFormatter.Format(station.TemperatureC, station.Fields.HasFlag(ReadingFieldFlags.Temperature), "0.00") °C</strong>
+                <strong>@MeteoFormatter.Format(station.TemperatureC, station.Fields.Includes(ReadingFieldFlags.Temperature), "0.00") °C</strong>
             </article>
             <article class="vital-card vital-water">
                 <span>Humidity</span>
-                <strong>@MeteoFormatter.Format(station.HumidityPercent, station.Fields.HasFlag(ReadingFieldFlags.Humidity), "0.00") %</strong>
+                <strong>@MeteoFormatter.Format(station.HumidityPercent, station.Fields.Includes(ReadingFieldFlags.Humidity), "0.00") %</strong>
             </article>
             <article class="vital-card vital-sky">
                 <span>Pressure</span>
-                <strong>@MeteoFormatter.Format(station.PressureHPa, station.Fields.HasFlag(ReadingFieldFlags.Pressure), "0.00") hPa</strong>
+                <strong>@MeteoFormatter.Format(station.PressureHPa, station.Fields.Includes(ReadingFieldFlags.Pressure), "0.00") hPa</strong>
             </article>
             <article class="vital-card vital-leaf">
                 <span>Air Quality</span>
@@ -97,10 +97,10 @@
                                 <section class="metric-section">
                                     <h3>Current Readings</h3>
                                     <dl class="station-value-grid">
-                                        <div><dt>Temperature</dt><dd>@MeteoFormatter.Format(station.TemperatureC, station.Fields.HasFlag(ReadingFieldFlags.Temperature), "0.00") °C</dd></div>
-                                        <div><dt>Humidity</dt><dd>@MeteoFormatter.Format(station.HumidityPercent, station.Fields.HasFlag(ReadingFieldFlags.Humidity), "0.00") %</dd></div>
-                                        <div><dt>Pressure</dt><dd>@MeteoFormatter.Format(station.PressureHPa, station.Fields.HasFlag(ReadingFieldFlags.Pressure), "0.00") hPa</dd></div>
-                                        <div><dt>Gas Resistance</dt><dd>@MeteoFormatter.Format(station.GasResistanceOhms, station.Fields.HasFlag(ReadingFieldFlags.GasResistance), "0") Ω</dd></div>
+                                        <div><dt>Temperature</dt><dd>@MeteoFormatter.Format(station.TemperatureC, station.Fields.Includes(ReadingFieldFlags.Temperature), "0.00") °C</dd></div>
+                                        <div><dt>Humidity</dt><dd>@MeteoFormatter.Format(station.HumidityPercent, station.Fields.Includes(ReadingFieldFlags.Humidity), "0.00") %</dd></div>
+                                        <div><dt>Pressure</dt><dd>@MeteoFormatter.Format(station.PressureHPa, station.Fields.Includes(ReadingFieldFlags.Pressure), "0.00") hPa</dd></div>
+                                        <div><dt>Gas Resistance</dt><dd>@MeteoFormatter.Format(station.GasResistanceOhms, station.Fields.Includes(ReadingFieldFlags.GasResistance), "0") Ω</dd></div>
                                         <div><dt>Elevation</dt><dd>@MeteoFormatter.Format(station.ElevationM, "0.00") m</dd></div>
                                         <div><dt>Pressure Trend</dt><dd>@MeteoFormatter.Format(station.PressureTrendHPa1h, "0.000") hPa/h</dd></div>
                                     </dl>
@@ -379,9 +379,9 @@
                                         var reading = view.Readings[readingIndex];
                                         <article class="reading-sample">
                                             <time>@reading.ObservedAtUtc.ToString("HH:mm:ss", CultureInfo.InvariantCulture)</time>
-                                            <strong>@MeteoFormatter.Format(reading.TemperatureC, reading.Fields.HasFlag(ReadingFieldFlags.Temperature), "0.00") °C</strong>
-                                            <span>@MeteoFormatter.Format(reading.HumidityPercent, reading.Fields.HasFlag(ReadingFieldFlags.Humidity), "0.00") % RH</span>
-                                            <span>@MeteoFormatter.Format(reading.PressureHPa, reading.Fields.HasFlag(ReadingFieldFlags.Pressure), "0.00") hPa</span>
+                                            <strong>@MeteoFormatter.Format(reading.TemperatureC, reading.Fields.Includes(ReadingFieldFlags.Temperature), "0.00") °C</strong>
+                                            <span>@MeteoFormatter.Format(reading.HumidityPercent, reading.Fields.Includes(ReadingFieldFlags.Humidity), "0.00") % RH</span>
+                                            <span>@MeteoFormatter.Format(reading.PressureHPa, reading.Fields.Includes(ReadingFieldFlags.Pressure), "0.00") hPa</span>
                                         </article>
                                     }
                                 </div>

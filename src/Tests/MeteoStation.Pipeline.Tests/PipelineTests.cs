@@ -6,6 +6,7 @@ using MeteoStation.Abstractions.Hardware;
 using MeteoStation.Abstractions.Rules;
 using MeteoStation.Abstractions.Storage;
 using MeteoStation.Abstractions.Telemetry;
+using MeteoStation.Meterology;
 using MeteoStation.Pipeline;
 using MeteoStation.Storage.Jsonl;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -104,6 +105,21 @@ public class PipelineTests
             new(true, AlertSeverity.Warning, Name, "Always triggered.", reading.TemperatureC, 20.0);
     }
 
+    private sealed class TemperatureThresholdRule(double thresholdC) : IWeatherRule
+    {
+        public string Name => "TemperatureThreshold";
+
+        public RuleResult Evaluate(in ProcessedWeatherReading reading, DateTimeOffset nowUtc) =>
+            new(
+                reading.Fields.Includes(ReadingFieldFlags.Temperature) && reading.TemperatureC > thresholdC,
+                AlertSeverity.Warning,
+                Name,
+                "Temperature threshold exceeded.",
+                reading.TemperatureC,
+                thresholdC
+            );
+    }
+
     [Test]
     public async Task Pipeline_ShouldEnrichAndAppend_WhenReadingIsProcessed(CancellationToken cancellationToken)
     {
@@ -154,7 +170,7 @@ public class PipelineTests
         await Assert.That(Math.Abs(processed.AbsoluteHumidityGM3 - 10.334771992616442)).IsLessThan(0.000001);
         await Assert.That(Math.Abs(processed.GasScorePercent - 47.916666666666664)).IsLessThan(0.000001);
         await Assert
-            .That(Math.Abs(processed.Meterology.VirtualPotentialTemperatureK!.Value - 298.61645618289117))
+            .That(Math.Abs(processed.CalculateMeterology().VirtualPotentialTemperatureK!.Value - 298.61645618289117))
             .IsLessThan(0.000001);
         await Assert.That(processed.Quality).IsEqualTo(ReadingQuality.Good);
         var published = await ReadPublishedReadingAsync(readingEvents, cancellationToken);
@@ -324,6 +340,42 @@ public class PipelineTests
         await Assert.That(alerts.Appended[0].RuleName).IsEqualTo("AlwaysTriggered");
     }
 
+    [Test]
+    public async Task Pipeline_ShouldSuppressDuplicateAlerts_UntilRuleClears(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var readings = new FakeReadingStore();
+        var alerts = new FakeAlertStore();
+        var fallback = new FakeFallbackWriter();
+
+        var validator = new TelemetryValidator();
+        var enricher = new TelemetryEnricher(validator);
+        using var readingEvents = new WeatherReadingEventBus();
+
+        var pipeline = new TelemetryPipeline(
+            readings,
+            alerts,
+            [new TemperatureThresholdRule(20.0)],
+            enricher,
+            fallback,
+            readingEvents,
+            NullLogger<TelemetryPipeline>.Instance
+        );
+
+        var endpoint = new SensorEndpoint("station1", "loc", null, "123", "name", 0x76, SensorKind.Bme680);
+
+        // Act
+        await pipeline.ProcessAsync(endpoint, CreateRawReading(25.0), 1, false, cancellationToken);
+        await pipeline.ProcessAsync(endpoint, CreateRawReading(26.0), 2, false, cancellationToken);
+        await pipeline.ProcessAsync(endpoint, CreateRawReading(10.0), 3, false, cancellationToken);
+        await pipeline.ProcessAsync(endpoint, CreateRawReading(27.0), 4, false, cancellationToken);
+
+        // Assert
+        await Assert.That(alerts.Appended).Count().IsEqualTo(2);
+        await Assert.That(alerts.Appended[0].Value).IsEqualTo(25.0);
+        await Assert.That(alerts.Appended[1].Value).IsEqualTo(27.0);
+    }
+
     private static async ValueTask<ProcessedWeatherReading> ReadPublishedReadingAsync(
         WeatherReadingEventBus readingEvents,
         CancellationToken cancellationToken
@@ -363,6 +415,20 @@ public class PipelineTests
                 | ReadingFieldFlags.GasResistance,
             ReadingQuality.Good,
             false,
+            12.5
+        );
+
+    private static RawBme680Reading CreateRawReading(double temperatureC) =>
+        new(
+            DateTimeOffset.UtcNow,
+            temperatureC,
+            45.0,
+            1013.25,
+            50000,
+            ReadingFieldFlags.Temperature
+                | ReadingFieldFlags.Humidity
+                | ReadingFieldFlags.Pressure
+                | ReadingFieldFlags.GasResistance,
             12.5
         );
 }

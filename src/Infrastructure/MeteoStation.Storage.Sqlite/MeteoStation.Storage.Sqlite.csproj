@@ -8,6 +8,7 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="CsSqlite" />
+    <PackageReference Include="CsSqlite.Native" />
     <PackageReference Include="ZLogger" />
   </ItemGroup>
   <ItemGroup>

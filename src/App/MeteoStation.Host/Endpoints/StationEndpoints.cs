@@ -42,6 +42,7 @@ public static class StationEndpoints
                 string? range,
                 string? metric,
                 string? tab,
+                IMeteoStationSettings settings,
                 IReadingStore readings,
                 HttpContext context,
                 CancellationToken ct
@@ -54,6 +55,8 @@ public static class StationEndpoints
                     return;
                 }
 
+                await settings.InitializeAsync(ct);
+                bool textGlowEnabled = settings.Current.Ui.TextGlowEnabled;
                 var model = await StationDetailQuery.LoadShellAsync(stationId, range, metric, tab, readings, ct);
                 if (model is null)
                 {
@@ -62,7 +65,9 @@ public static class StationEndpoints
                 }
 
                 context.Response.ContentType = "text/html; charset=utf-8";
-                await StationDetail.Create(model).RenderAsync(context.Response.BodyWriter);
+                await StationDetail
+                    .Create(model with { TextGlowEnabled = textGlowEnabled })
+                    .RenderAsync(context.Response.BodyWriter);
             }
         );
 

@@ -64,10 +64,12 @@ switch (command)
             : "MeteoStation.Host";
         var exePath = Path.Combine(publishDir, exeName);
 
+        Console.WriteLine("Publishing Native AOT application before start...");
+        await PublishAsync([startRid, "Release"]);
+
         if (!File.Exists(exePath))
         {
-            Console.WriteLine($"Published executable not found at '{exePath}'. Publishing first...");
-            await PublishAsync([startRid, "Release"], enableNativeAot: false);
+            throw new FileNotFoundException($"Published executable not found at '{exePath}'.");
         }
 
         Console.WriteLine($"Starting published application: {exePath}");
@@ -82,11 +84,11 @@ switch (command)
         return 0;
 
     case "publish":
-        await PublishAsync(commandArgs, enableNativeAot: false);
+        await PublishAsync(commandArgs);
         return 0;
 
     case "publishaot":
-        await PublishAsync(commandArgs, enableNativeAot: true);
+        await PublishAsync(commandArgs);
         return 0;
 
     case "format":
@@ -104,7 +106,7 @@ switch (command)
         return 0;
 }
 
-async Task PublishAsync(string[] arguments, bool enableNativeAot)
+async Task PublishAsync(string[] arguments)
 {
     var nextArgumentIndex = 0;
     var rid =
@@ -127,10 +129,7 @@ async Task PublishAsync(string[] arguments, bool enableNativeAot)
         publishArgs.Add("-o");
         publishArgs.Add(Path.Combine("publish", rid));
     }
-    if (enableNativeAot)
-    {
-        publishArgs.Add("-p:PublishAot=true");
-    }
+    publishArgs.Add("-p:PublishAot=true");
 
     publishArgs.AddRange(extraPublishArgs);
     await RunAsync("dotnet", publishArgs, repoRoot);
@@ -164,9 +163,9 @@ Commands:
     coverage                        Collect Cobertura coverage into artifacts/TestResults/
     run [config] [-- args]          Run the application (default: Debug)
     project <csproj> [args]         Run any project by path or project file name
-    publish [rid] [config] [args]   Publish the app with forwarded dotnet publish args
-    publishaot [rid] [config] [args] Publish the app with Native AOT enabled
-    start [rid] [-- args]           Start/launch the published application binary
+    publish [rid] [config] [args]   Publish the app with Native AOT enabled
+    publishaot [rid] [config] [args] Alias for publish
+    start [rid] [-- args]           Publish Native AOT, then start the application binary
     format [check]                  Run CSharpier plus dotnet format style/analyzers
     clean                           Delete artifacts and publish output, then clean the solution
     help                            Show this command list"

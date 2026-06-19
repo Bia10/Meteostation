@@ -9,3 +9,8 @@ public enum ReadingFieldFlags : byte
     Pressure = 4,
     GasResistance = 8,
 }
+
+public static class ReadingFieldFlagsExtensions
+{
+    public static bool Includes(this ReadingFieldFlags fields, ReadingFieldFlags flag) => (fields & flag) == flag;
+}

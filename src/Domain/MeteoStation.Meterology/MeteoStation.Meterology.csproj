@@ -2,4 +2,8 @@
   <PropertyGroup>
     <RootNamespace>MeteoStation.Meterology</RootNamespace>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Core\MeteoStation.Abstractions\MeteoStation.Abstractions.csproj" />
+  </ItemGroup>
 </Project>

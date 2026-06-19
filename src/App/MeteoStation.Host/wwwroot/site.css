@@ -118,6 +118,13 @@ a:hover {
     text-decoration: none;
 }
 
+body.text-glow-disabled .site-brand,
+body.text-glow-disabled .card strong {
+    background: none;
+    color: var(--text-primary);
+    -webkit-text-fill-color: currentColor;
+}
+
 nav {
     display: flex;
     gap: 0.5rem;
@@ -1347,6 +1354,31 @@ tbody tr:hover td {
     color: var(--text-secondary);
     font-size: 0.78rem;
     font-weight: 800;
+}
+
+.settings-check {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: center;
+    min-height: 4.2rem;
+    padding: 0.5rem 0.65rem;
+    border: 1px solid var(--card-border);
+    border-radius: 0.45rem;
+    background: rgba(0, 0, 0, 0.18);
+}
+
+.settings-check input {
+    grid-row: 1 / span 2;
+    width: 1.1rem;
+    min-height: 1.1rem;
+    accent-color: var(--accent);
+}
+
+.settings-check span {
+    grid-column: 2;
+}
+
+.settings-check small {
+    grid-column: 2;
 }
 
 .settings-actions {

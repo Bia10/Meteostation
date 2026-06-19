@@ -2,6 +2,7 @@ namespace MeteoStation.Host.UiModels;
 
 public sealed record StationDetailShellView(
     DateTimeOffset GeneratedAtUtc,
+    bool TextGlowEnabled,
     string StationId,
     string Range,
     string ChartMetric,

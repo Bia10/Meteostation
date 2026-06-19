@@ -5,6 +5,7 @@
     <EnableDefaultRazorSlices>false</EnableDefaultRazorSlices>
     <RazorSliceProxiesAsRecords>true</RazorSliceProxiesAsRecords>
     <EnableRequestDelegateGenerator>true</EnableRequestDelegateGenerator>
+    <PublishAot>true</PublishAot>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(PublishAot)' == 'true'">
@@ -35,7 +36,27 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Bia.ValueBuffers" />
     <PackageReference Include="RazorSlices" />
+    <PackageReference Include="CsSqlite.Native" GeneratePathProperty="true" PrivateAssets="All" />
     <PackageReference Include="ZLogger" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <IlcReference
+      Include="$(PkgCsSqlite_Native)\lib\net9.0\CsSqlite.Native.dll"
+      Condition="Exists('$(PkgCsSqlite_Native)\lib\net9.0\CsSqlite.Native.dll')"
+    />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <Content
+      Include="$(PkgCsSqlite_Native)\runtimes\$(RuntimeIdentifier)\native\sqlite3.dll"
+      Link="runtimes\$(RuntimeIdentifier)\native\sqlite3.dll"
+      TargetPath="runtimes\$(RuntimeIdentifier)\native\sqlite3.dll"
+      CopyToOutputDirectory="PreserveNewest"
+      CopyToPublishDirectory="PreserveNewest"
+      Condition="Exists('$(PkgCsSqlite_Native)\runtimes\$(RuntimeIdentifier)\native\sqlite3.dll')"
+    />
   </ItemGroup>
 </Project>

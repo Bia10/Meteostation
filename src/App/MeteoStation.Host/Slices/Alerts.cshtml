@@ -102,7 +102,7 @@
 @(await RenderPartialAsync<AlertTable, AlertView[]>(Model.Alerts))
 
 @functions {
-    public LayoutView LayoutModel => new("Alerts", Model.GeneratedAtUtc, 10, "/alerts");
+    public LayoutView LayoutModel => new("Alerts", Model.GeneratedAtUtc, 10, "/alerts", Model.TextGlowEnabled);
 
     private bool IsSeverity(string severity) => string.Equals(Model.Severity, severity, StringComparison.OrdinalIgnoreCase);
 

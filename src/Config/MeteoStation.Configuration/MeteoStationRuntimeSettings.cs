@@ -93,6 +93,7 @@ public sealed class MeteoStationRuntimeSettings
         {
             StatusSnapshotSeconds = options.StatusSnapshotSeconds,
             ChartSnapshotSeconds = options.ChartSnapshotSeconds,
+            TextGlowEnabled = options.TextGlowEnabled,
         };
 
     private static StorageOptions Clone(StorageOptions options) =>

@@ -1,5 +1,3 @@
-using MeteoStation.Meterology;
-
 namespace MeteoStation.Abstractions.Telemetry;
 
 public readonly record struct RawBme680Reading(
@@ -16,12 +14,4 @@ public readonly record struct RawBme680Reading(
     public bool HasHumidity => (Fields & ReadingFieldFlags.Humidity) != 0;
     public bool HasPressure => (Fields & ReadingFieldFlags.Pressure) != 0;
     public bool HasGasResistance => (Fields & ReadingFieldFlags.GasResistance) != 0;
-
-    public MeterologyInput MeterologyInput =>
-        new(
-            HasTemperature ? TemperatureC : null,
-            HasHumidity ? HumidityPercent : null,
-            HasPressure ? PressureHPa : null,
-            HasGasResistance ? GasResistanceOhms : null
-        );
 }

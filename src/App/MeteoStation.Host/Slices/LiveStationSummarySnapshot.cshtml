@@ -36,15 +36,15 @@
         <section class="station-vitals" aria-label="Current station vitals">
             <article class="vital-card vital-heat">
                 <span>Temperature</span>
-                <strong>@MeteoFormatter.Format(station.TemperatureC, station.Fields.HasFlag(ReadingFieldFlags.Temperature), "0.00") °C</strong>
+                <strong>@MeteoFormatter.Format(station.TemperatureC, station.Fields.Includes(ReadingFieldFlags.Temperature), "0.00") °C</strong>
             </article>
             <article class="vital-card vital-water">
                 <span>Humidity</span>
-                <strong>@MeteoFormatter.Format(station.HumidityPercent, station.Fields.HasFlag(ReadingFieldFlags.Humidity), "0.00") %</strong>
+                <strong>@MeteoFormatter.Format(station.HumidityPercent, station.Fields.Includes(ReadingFieldFlags.Humidity), "0.00") %</strong>
             </article>
             <article class="vital-card vital-sky">
                 <span>Pressure</span>
-                <strong>@MeteoFormatter.Format(station.PressureHPa, station.Fields.HasFlag(ReadingFieldFlags.Pressure), "0.00") hPa</strong>
+                <strong>@MeteoFormatter.Format(station.PressureHPa, station.Fields.Includes(ReadingFieldFlags.Pressure), "0.00") hPa</strong>
             </article>
             <article class="vital-card vital-leaf">
                 <span>Air Quality</span>

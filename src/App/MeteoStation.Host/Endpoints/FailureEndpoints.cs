@@ -1,7 +1,9 @@
 using System.Globalization;
 using MeteoStation.Abstractions.Status;
 using MeteoStation.Abstractions.Storage;
+using MeteoStation.Configuration;
 using MeteoStation.Host;
+using MeteoStation.Host.Queries;
 using MeteoStation.Host.Slices;
 using MeteoStation.Host.UiModels;
 
@@ -24,13 +26,16 @@ public static class FailureEndpoints
                 string? adapterSerial,
                 int? count,
                 int? page,
+                IMeteoStationSettings settings,
                 IFailureStore failureStore,
                 HttpContext context,
                 CancellationToken ct
             ) =>
             {
+                await settings.InitializeAsync(ct);
+                bool textGlowEnabled = settings.Current.Ui.TextGlowEnabled;
                 string? normalizedStationId = string.IsNullOrWhiteSpace(stationId) ? null : stationId.Trim();
-                (TimeSpan span, string normalizedRange) = NormalizeRange(range);
+                (TimeSpan span, string normalizedRange) = ReadingRange.Normalize(range);
                 SensorState? normalizedState = NormalizeState(state, out string normalizedStateLabel);
                 string? normalizedCategory = string.IsNullOrWhiteSpace(category) ? null : category.Trim();
                 string? normalizedMessage = string.IsNullOrWhiteSpace(message) ? null : message.Trim();
@@ -45,7 +50,7 @@ public static class FailureEndpoints
                     normalizedStationId,
                     from,
                     to,
-                    ChartEndpoints.GetQueryLimit(normalizedRange),
+                    ReadingRange.GetChartQueryLimit(normalizedRange),
                     ct
                 );
                 int totalCount = CountMatchingRows(
@@ -77,6 +82,7 @@ public static class FailureEndpoints
                     .Create(
                         new FailureListView(
                             DateTimeOffset.UtcNow,
+                            textGlowEnabled,
                             normalizedStationId,
                             normalizedRange,
                             normalizedStateLabel,
@@ -103,14 +109,6 @@ public static class FailureEndpoints
         {
             25 or 50 or 100 or 250 or 500 => count.Value,
             _ => DefaultCount,
-        };
-
-    private static (TimeSpan Span, string Label) NormalizeRange(string? range) =>
-        range switch
-        {
-            "1h" => (TimeSpan.FromHours(1), "1h"),
-            "7d" => (TimeSpan.FromDays(7), "7d"),
-            _ => (TimeSpan.FromHours(24), "24h"),
         };
 
     private static SensorState? NormalizeState(string? state, out string label)

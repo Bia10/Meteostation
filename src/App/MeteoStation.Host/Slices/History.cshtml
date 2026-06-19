@@ -127,7 +127,7 @@
 
 @(await RenderPartialAsync<ReadingTable, StationLatestView[]>(Model.Readings))
 @functions {
-    public LayoutView LayoutModel => new("History", Model.GeneratedAtUtc, 0, "/history");
+    public LayoutView LayoutModel => new("History", Model.GeneratedAtUtc, 0, "/history", Model.TextGlowEnabled);
 
     private bool IsQuality(string quality) => string.Equals(Model.Quality, quality, StringComparison.OrdinalIgnoreCase);
 

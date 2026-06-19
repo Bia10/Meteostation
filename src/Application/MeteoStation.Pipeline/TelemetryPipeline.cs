@@ -17,6 +17,8 @@ public sealed class TelemetryPipeline(
     ILogger<TelemetryPipeline> logger
 ) : ITelemetryPipeline
 {
+    private const byte ActiveAlertMarker = 1;
+
     private readonly IReadingStore _readings = readings;
     private readonly IAlertStore _alerts = alerts;
     private readonly IWeatherRule[] _rules = [.. rules];
@@ -26,7 +28,7 @@ public sealed class TelemetryPipeline(
     private readonly ILogger<TelemetryPipeline> _logger = logger;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<
         (string StationId, string RuleName),
-        bool
+        byte
     > _activeAlerts = new();
 
     public async ValueTask ProcessAsync(
@@ -136,29 +138,35 @@ public sealed class TelemetryPipeline(
         {
             RuleResult result = rule.Evaluate(in processed, now);
             var key = (stationId, rule.Name);
-            _activeAlerts.TryGetValue(key, out bool wasActive);
 
             if (result.Triggered)
             {
-                if (wasActive)
+                if (!_activeAlerts.TryAdd(key, ActiveAlertMarker))
                 {
                     continue;
                 }
 
-                await RecordTriggeredAlertAsync(key, stationId, result, now, cancellationToken);
+                try
+                {
+                    await RecordTriggeredAlertAsync(stationId, result, now, cancellationToken);
+                }
+                catch
+                {
+                    _activeAlerts.TryRemove(key, out _);
+                    throw;
+                }
+
                 continue;
             }
 
-            if (wasActive)
+            if (_activeAlerts.TryRemove(key, out _))
             {
-                _activeAlerts[key] = false;
                 _logger.ZLogInformation($"Weather rule cleared: {rule.Name} {stationId}");
             }
         }
     }
 
     private async ValueTask RecordTriggeredAlertAsync(
-        (string StationId, string RuleName) key,
         string stationId,
         RuleResult result,
         DateTimeOffset observedAtUtc,
@@ -179,7 +187,6 @@ public sealed class TelemetryPipeline(
             cancellationToken
         );
 
-        _activeAlerts[key] = true;
         LogTriggeredRule(stationId, result);
     }
 

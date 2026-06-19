@@ -39,6 +39,7 @@
   <Folder Name="/Tests/">
     <Project Path="src/Tests/MeteoStation.Acquisition.Tests/MeteoStation.Acquisition.Tests.csproj" />
     <Project Path="src/Tests/MeteoStation.Configuration.Tests/MeteoStation.Configuration.Tests.csproj" />
+    <Project Path="src/Tests/MeteoStation.Host.Tests/MeteoStation.Host.Tests.csproj" />
     <Project Path="src/Tests/MeteoStation.Meterology.Tests/MeteoStation.Meterology.Tests.csproj" />
     <Project Path="src/Tests/MeteoStation.Pipeline.Tests/MeteoStation.Pipeline.Tests.csproj" />
     <Project Path="src/Tests/MeteoStation.Rules.Tests/MeteoStation.Rules.Tests.csproj" />

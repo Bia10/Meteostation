@@ -17,15 +17,15 @@
     <section class="station-card-vitals" aria-label="Station vitals">
         <div>
             <span>Temperature</span>
-            <strong>@MeteoFormatter.Format(Model.TemperatureC, Model.Fields.HasFlag(ReadingFieldFlags.Temperature), "0.00") °C</strong>
+            <strong>@MeteoFormatter.Format(Model.TemperatureC, Model.Fields.Includes(ReadingFieldFlags.Temperature), "0.00") °C</strong>
         </div>
         <div>
             <span>Humidity</span>
-            <strong>@MeteoFormatter.Format(Model.HumidityPercent, Model.Fields.HasFlag(ReadingFieldFlags.Humidity), "0.00") %</strong>
+            <strong>@MeteoFormatter.Format(Model.HumidityPercent, Model.Fields.Includes(ReadingFieldFlags.Humidity), "0.00") %</strong>
         </div>
         <div>
             <span>Pressure</span>
-            <strong>@MeteoFormatter.Format(Model.PressureHPa, Model.Fields.HasFlag(ReadingFieldFlags.Pressure), "0.00") hPa</strong>
+            <strong>@MeteoFormatter.Format(Model.PressureHPa, Model.Fields.Includes(ReadingFieldFlags.Pressure), "0.00") hPa</strong>
         </div>
         <div>
             <span>IAQ</span>

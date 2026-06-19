@@ -109,7 +109,7 @@ else
 </div>
 
 @functions {
-    public LayoutView LayoutModel => new("Status", Model.GeneratedAtUtc, 10, "/status");
+    public LayoutView LayoutModel => new("Status", Model.GeneratedAtUtc, 10, "/status", Model.TextGlowEnabled);
 
     private static string AttentionTone(int attentionSensors, int warmingSensors) =>
         attentionSensors > 0 ? "warn" : warmingSensors > 0 ? "info" : "good";

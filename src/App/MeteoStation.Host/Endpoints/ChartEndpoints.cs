@@ -1,10 +1,11 @@
 using System.Buffers;
 using System.Globalization;
 using System.Net;
-using System.Text;
+using Bia.ValueBuffers;
 using MeteoStation.Abstractions.Storage;
 using MeteoStation.Abstractions.Telemetry;
 using MeteoStation.Configuration;
+using MeteoStation.Host.Queries;
 using MeteoStation.Meterology;
 
 namespace MeteoStation.Host.Endpoints;
@@ -13,37 +14,40 @@ public static class ChartEndpoints
 {
     public static IEndpointRouteBuilder MapChartEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/charts/{metric}.svg", (RequestDelegate)HandleChartAsync);
+        endpoints.MapGet("/charts/{metric}.svg", HandleChartAsync);
         return endpoints;
     }
 
-    private static async Task HandleChartAsync(HttpContext context)
+    private static async Task HandleChartAsync(
+        string metric,
+        string? stationId,
+        string? range,
+        MeteoStationOptions options,
+        IReadingStore readings,
+        HttpContext context,
+        CancellationToken cancellationToken
+    )
     {
-        string metric =
-            Convert.ToString(context.Request.RouteValues["metric"], CultureInfo.InvariantCulture) ?? "temperature";
         if (!SvgChartRenderer.TryNormalizeMetric(metric, out string normalizedMetric))
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
-            await context.Response.WriteAsync("Unsupported chart metric.", context.RequestAborted);
+            await context.Response.WriteAsync("Unsupported chart metric.", cancellationToken);
             return;
         }
 
-        string? stationId = context.Request.Query.TryGetValue("stationId", out var stationValues)
-            ? stationValues.ToString()
-            : null;
-        string? range = context.Request.Query.TryGetValue("range", out var rangeValues) ? rangeValues.ToString() : null;
-
-        var options = context.RequestServices.GetRequiredService<MeteoStationOptions>();
-        stationId = string.IsNullOrWhiteSpace(stationId)
-            ? options.Adapters.FirstOrDefault()?.Sensors.FirstOrDefault()?.StationId
-            : stationId.Trim();
+        stationId = string.IsNullOrWhiteSpace(stationId) ? GetDefaultStationId(options) : stationId.Trim();
 
         DateTimeOffset to = DateTimeOffset.UtcNow;
-        (TimeSpan span, string rangeLabel) = NormalizeRange(range);
+        (TimeSpan span, string rangeLabel) = ReadingRange.Normalize(range);
         DateTimeOffset from = to - span;
 
-        var readings = context.RequestServices.GetRequiredService<IReadingStore>();
-        var rows = await readings.QueryAsync(stationId, from, to, GetQueryLimit(rangeLabel), context.RequestAborted);
+        var rows = await readings.QueryAsync(
+            stationId,
+            from,
+            to,
+            ReadingRange.GetChartQueryLimit(rangeLabel),
+            cancellationToken
+        );
         string svg = SvgChartRenderer.Render(normalizedMetric, rows, rangeLabel);
 
         context.Response.Headers.CacheControl = "no-store, no-cache";
@@ -52,21 +56,19 @@ public static class ChartEndpoints
         await Results.Text(svg, "image/svg+xml").ExecuteAsync(context);
     }
 
-    private static (TimeSpan Span, string Label) NormalizeRange(string? range) =>
-        range switch
+    private static string? GetDefaultStationId(MeteoStationOptions options)
+    {
+        for (int adapterIndex = 0; adapterIndex < options.Adapters.Length; adapterIndex++)
         {
-            "1h" => (TimeSpan.FromHours(1), "1h"),
-            "7d" => (TimeSpan.FromDays(7), "7d"),
-            _ => (TimeSpan.FromHours(24), "24h"),
-        };
+            var sensors = options.Adapters[adapterIndex].Sensors;
+            if (sensors.Length > 0)
+            {
+                return sensors[0].StationId;
+            }
+        }
 
-    internal static int GetQueryLimit(string rangeLabel) =>
-        rangeLabel switch
-        {
-            "1h" => 3_600,
-            "7d" => 12_000,
-            _ => 7_200,
-        };
+        return null;
+    }
 }
 
 internal static class SvgChartRenderer
@@ -399,32 +401,47 @@ internal static class SvgChartRenderer
         out double lastY
     )
     {
-        var points = new StringBuilder(valueCount * 16);
+        Span<char> initialBuffer = stackalloc char[1024];
+        var points = new ValueStringBuilder(initialBuffer);
+        points.EnsureCapacity(valueCount * 16);
         firstX = 0.0;
         lastX = 0.0;
         lastY = 0.0;
 
-        for (int i = 0; i < valueCount; i++)
+        try
         {
-            double x = CalculateX(i, valueCount, timestamps[i], firstTimestamp, lastTimestamp, PlotLeft, PlotRight);
-            double y = CalculateY(values[i], axisMin, axisMax, PlotTop, PlotBottom);
-            if (i > 0)
+            for (int i = 0; i < valueCount; i++)
             {
-                points.Append(' ');
+                double x = CalculateX(i, valueCount, timestamps[i], firstTimestamp, lastTimestamp, PlotLeft, PlotRight);
+                double y = CalculateY(values[i], axisMin, axisMax, PlotTop, PlotBottom);
+                if (i > 0)
+                {
+                    points.Append(' ');
+                }
+
+                if (i == 0)
+                {
+                    firstX = x;
+                }
+
+                lastX = x;
+                lastY = y;
+                AppendCoordinate(ref points, x);
+                points.Append(',');
+                AppendCoordinate(ref points, y);
             }
 
-            if (i == 0)
-            {
-                firstX = x;
-            }
-
-            lastX = x;
-            lastY = y;
-            points.Append(CultureInfo.InvariantCulture, $"{x:0.0},{y:0.0}");
+            return points.ToString();
         }
-
-        return points.ToString();
+        catch
+        {
+            points.Dispose();
+            throw;
+        }
     }
+
+    private static void AppendCoordinate(ref ValueStringBuilder builder, double value) =>
+        builder.Append(value, "0.0", CultureInfo.InvariantCulture);
 
     private static string RenderPopulatedChart(
         string metricLower,
@@ -738,31 +755,66 @@ internal static class SvgChartRenderer
         double tickStep
     )
     {
-        var axisMarkup = new StringBuilder();
+        Span<char> initialBuffer = stackalloc char[1024];
+        var axisMarkup = new ValueStringBuilder(initialBuffer);
+        Span<char> tickBuffer = stackalloc char[32];
         int tickGuard = 0;
-        for (double tick = axisMin; tick <= axisMax + (tickStep * 0.5) && tickGuard < 12; tick += tickStep)
-        {
-            double y = CalculateY(tick, axisMin, axisMax, plotTop, plotBottom);
-            double labelY = y + 4.0;
-            string label = FormatTick(tick, tickStep);
-            axisMarkup.Append(
-                CultureInfo.InvariantCulture,
-                $"""
-                <line x1="{plotLeft}" y1="{y:0.0}" x2="{plotRight}" y2="{y:0.0}" stroke="rgba(148, 163, 184, 0.14)" stroke-width="1.25" stroke-dasharray="4 6" />
-                <text x="{plotLeft
-                    - 14}" y="{labelY:0.0}" font-family="system-ui, sans-serif" font-size="15" fill="#94a3b8" text-anchor="end">{label}</text>
-                """
-            );
-            tickGuard++;
-        }
 
-        return axisMarkup.ToString();
+        try
+        {
+            for (double tick = axisMin; tick <= axisMax + (tickStep * 0.5) && tickGuard < 12; tick += tickStep)
+            {
+                double y = CalculateY(tick, axisMin, axisMax, plotTop, plotBottom);
+                double labelY = y + 4.0;
+
+                axisMarkup.Append("<line x1=\"");
+                AppendInteger(ref axisMarkup, plotLeft, tickBuffer);
+                axisMarkup.Append("\" y1=\"");
+                AppendCoordinate(ref axisMarkup, y);
+                axisMarkup.Append("\" x2=\"");
+                AppendInteger(ref axisMarkup, plotRight, tickBuffer);
+                axisMarkup.Append("\" y2=\"");
+                AppendCoordinate(ref axisMarkup, y);
+                axisMarkup.Append(
+                    "\" stroke=\"rgba(148, 163, 184, 0.14)\" stroke-width=\"1.25\" stroke-dasharray=\"4 6\" />\n"
+                );
+
+                axisMarkup.Append("<text x=\"");
+                AppendInteger(ref axisMarkup, plotLeft - 14, tickBuffer);
+                axisMarkup.Append("\" y=\"");
+                AppendCoordinate(ref axisMarkup, labelY);
+                axisMarkup.Append(
+                    "\" font-family=\"system-ui, sans-serif\" font-size=\"15\" fill=\"#94a3b8\" text-anchor=\"end\">"
+                );
+                AppendTick(ref axisMarkup, tick, tickStep, tickBuffer);
+                axisMarkup.Append("</text>\n");
+                tickGuard++;
+            }
+
+            return axisMarkup.ToString();
+        }
+        catch
+        {
+            axisMarkup.Dispose();
+            throw;
+        }
     }
 
     private static string FormatTimeLabel(long utcTicks) =>
         new DateTime(utcTicks, DateTimeKind.Utc).ToString("HH:mm", CultureInfo.InvariantCulture);
 
-    private static string FormatTick(double value, double tickStep)
+    private static void AppendInteger(ref ValueStringBuilder builder, int value, Span<char> buffer)
+    {
+        if (value.TryFormat(buffer, out int charsWritten, provider: CultureInfo.InvariantCulture))
+        {
+            builder.Append(buffer[..charsWritten]);
+            return;
+        }
+
+        builder.Append(value, "0", CultureInfo.InvariantCulture);
+    }
+
+    private static void AppendTick(ref ValueStringBuilder builder, double value, double tickStep, Span<char> buffer)
     {
         string format = Math.Abs(tickStep) switch
         {
@@ -772,7 +824,14 @@ internal static class SvgChartRenderer
             >= 0.01 => "0.##",
             _ => "0.###",
         };
-        return value.ToString(format, CultureInfo.InvariantCulture);
+
+        if (value.TryFormat(buffer, out int charsWritten, format, CultureInfo.InvariantCulture))
+        {
+            builder.Append(buffer[..charsWritten]);
+            return;
+        }
+
+        builder.Append(value, format, CultureInfo.InvariantCulture);
     }
 
     private static string FormatValue(double value, string unit) =>
@@ -854,7 +913,7 @@ internal static class SvgChartRenderer
                 return row.PressureTrendHPa1h is not null;
         }
 
-        var meterology = row.Meterology;
+        var meterology = row.CalculateMeterology();
 
         double? derivedValue = metric switch
         {

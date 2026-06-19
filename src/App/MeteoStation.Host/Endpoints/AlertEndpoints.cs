@@ -1,5 +1,6 @@
 using MeteoStation.Abstractions.Rules;
 using MeteoStation.Abstractions.Storage;
+using MeteoStation.Configuration;
 using MeteoStation.Host.Queries;
 using MeteoStation.Host.Slices;
 using MeteoStation.Host.UiModels;
@@ -22,13 +23,16 @@ public static class AlertEndpoints
                 string? message,
                 int? count,
                 int? page,
+                IMeteoStationSettings settings,
                 IAlertStore alertStore,
                 HttpContext context,
                 CancellationToken ct
             ) =>
             {
+                await settings.InitializeAsync(ct);
+                bool textGlowEnabled = settings.Current.Ui.TextGlowEnabled;
                 string? normalizedStationId = string.IsNullOrWhiteSpace(stationId) ? null : stationId.Trim();
-                (TimeSpan span, string normalizedRange) = NormalizeRange(range);
+                (TimeSpan span, string normalizedRange) = ReadingRange.Normalize(range);
                 AlertSeverity? normalizedSeverity = NormalizeSeverity(severity, out string normalizedSeverityLabel);
                 string? normalizedRule = string.IsNullOrWhiteSpace(rule) ? null : rule.Trim();
                 string? normalizedMessage = string.IsNullOrWhiteSpace(message) ? null : message.Trim();
@@ -41,7 +45,7 @@ public static class AlertEndpoints
                     normalizedStationId,
                     from,
                     to,
-                    ChartEndpoints.GetQueryLimit(normalizedRange),
+                    ReadingRange.GetChartQueryLimit(normalizedRange),
                     ct
                 );
                 int totalCount = CountMatchingRows(rows, normalizedSeverity, normalizedRule, normalizedMessage, ct);
@@ -65,6 +69,7 @@ public static class AlertEndpoints
                     .Create(
                         new AlertListView(
                             DateTimeOffset.UtcNow,
+                            textGlowEnabled,
                             normalizedStationId,
                             normalizedRange,
                             normalizedSeverityLabel,
@@ -84,14 +89,6 @@ public static class AlertEndpoints
         );
         return endpoints;
     }
-
-    private static (TimeSpan Span, string Label) NormalizeRange(string? range) =>
-        range switch
-        {
-            "1h" => (TimeSpan.FromHours(1), "1h"),
-            "7d" => (TimeSpan.FromDays(7), "7d"),
-            _ => (TimeSpan.FromHours(24), "24h"),
-        };
 
     private static AlertSeverity? NormalizeSeverity(string? severity, out string label)
     {

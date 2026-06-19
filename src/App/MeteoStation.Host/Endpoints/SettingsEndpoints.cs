@@ -137,6 +137,7 @@ public static class SettingsEndpoints
             {
                 StatusSnapshotSeconds = ReadInt(form, "statusSnapshotSeconds", 1, 3_600, "Live status cadence", errors),
                 ChartSnapshotSeconds = ReadInt(form, "chartSnapshotSeconds", 1, 3_600, "Live chart cadence", errors),
+                TextGlowEnabled = ReadBool(form, "textGlowEnabled"),
             },
             Adapters = new RuntimeAdapterSettings[previous.Adapters.Length],
         };
@@ -199,6 +200,8 @@ public static class SettingsEndpoints
 
     private static string ReadString(IFormCollection form, string key) =>
         Convert.ToString(form[key], CultureInfo.InvariantCulture);
+
+    private static bool ReadBool(IFormCollection form, string key) => form.ContainsKey(key);
 
     private static int ReadInt(IFormCollection form, string key, int min, int max, string label, List<string> errors)
     {

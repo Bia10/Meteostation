@@ -64,7 +64,15 @@ public static class StatusEndpoints
 
                 context.Response.ContentType = "text/html; charset=utf-8";
                 await Status
-                    .Create(new StatusView(topology.GeneratedAtUtc, "Host running", sensorViews, adapterViews))
+                    .Create(
+                        new StatusView(
+                            topology.GeneratedAtUtc,
+                            topology.TextGlowEnabled,
+                            "Host running",
+                            sensorViews,
+                            adapterViews
+                        )
+                    )
                     .RenderAsync(context.Response.BodyWriter);
             }
         );

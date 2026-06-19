@@ -24,12 +24,10 @@ public static class DashboardQuery
         var generatedAtUtc = DateTimeOffset.UtcNow;
 
         var stationViews = new StationLatestView[latest.Length];
-        var stationsById = new Dictionary<string, StationLatestView>(latest.Length, StringComparer.OrdinalIgnoreCase);
         var stationIndexesById = new Dictionary<string, int>(latest.Length, StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < latest.Length; i++)
         {
             stationViews[i] = ViewMapping.ToView(in latest[i]);
-            stationsById[stationViews[i].StationId] = stationViews[i];
             stationIndexesById[stationViews[i].StationId] = i;
         }
 
@@ -60,7 +58,8 @@ public static class DashboardQuery
             for (int sensorIndex = 0; sensorIndex < adapter.Sensors.Length; sensorIndex++)
             {
                 var sensor = adapter.Sensors[sensorIndex];
-                bool hasLatest = stationsById.TryGetValue(sensor.StationId, out var latestReading);
+                bool hasLatest = stationIndexesById.TryGetValue(sensor.StationId, out int latestReadingIndex);
+                StationLatestView latestReading = hasLatest ? stationViews[latestReadingIndex] : default;
                 bool hasStatus = statusesById.TryGetValue(sensor.StationId, out var sensorStatus);
                 SensorState sensorState = hasStatus ? sensorStatus.State : SensorState.Unknown;
                 bool hasFreshReading = hasLatest && generatedAtUtc - latestReading.ObservedAtUtc <= freshnessWindow;
@@ -73,9 +72,9 @@ public static class DashboardQuery
                     hasReportingSensor = true;
                 }
 
-                if (hasLatest && stationIndexesById.TryGetValue(sensor.StationId, out int stationViewIndex))
+                if (hasLatest)
                 {
-                    stationViews[stationViewIndex] = latestReading with
+                    stationViews[latestReadingIndex] = latestReading with
                     {
                         LiveStatusLabel = statusLabel,
                         LiveStatusClass = statusClass,
@@ -101,7 +100,7 @@ public static class DashboardQuery
                     hasFreshReading,
                     statusLabel,
                     statusClass,
-                    hasLatest ? latestReading.Quality.ToString() : null,
+                    hasLatest ? MeteoFormatter.LabelForQuality(latestReading.Quality) : null,
                     hasLatest ? latestReading.ObservedAtUtc : null,
                     hasStatus ? sensorStatus.LastSeenUtc : null,
                     hasStatus ? sensorStatus.LastSuccessUtc
@@ -142,6 +141,7 @@ public static class DashboardQuery
 
         return new DashboardView(
             generatedAtUtc,
+            options.Ui.TextGlowEnabled,
             new DashboardHostView(Environment.MachineName, Environment.ProcessId, RuntimeInformation.OSDescription),
             options.Adapters.Length,
             activeAdapters,

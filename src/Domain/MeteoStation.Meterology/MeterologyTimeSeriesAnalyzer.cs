@@ -5,6 +5,11 @@ public static class MeterologyTimeSeriesAnalyzer
     public static TimeSeriesStatistics? CalculateStatistics(
         TimeSeriesPoint[] points,
         double? exceedanceThreshold = null
+    ) => CalculateStatistics(points.AsSpan(), exceedanceThreshold);
+
+    public static TimeSeriesStatistics? CalculateStatistics(
+        ReadOnlySpan<TimeSeriesPoint> points,
+        double? exceedanceThreshold = null
     )
     {
         if (points.Length == 0)
@@ -68,7 +73,7 @@ public static class MeterologyTimeSeriesAnalyzer
         double slopePerHour = CalculateSlopePerHour(orderedPoints);
         double? lag1Autocorrelation = CalculateAutocorrelation(orderedPoints, 1);
         double? decorrelationTimeHours = CalculateDecorrelationTimeHours(orderedPoints);
-        int changePointCount = DetectChangePointsFromOrderedPoints(orderedPoints).Length;
+        int changePointCount = CountChangePointsFromOrderedPoints(orderedPoints);
 
         return new TimeSeriesStatistics(
             orderedPoints.Length,
@@ -211,6 +216,12 @@ public static class MeterologyTimeSeriesAnalyzer
         TimeSeriesPoint[] leftPoints,
         TimeSeriesPoint[] rightPoints,
         int maxLagSteps = MeterologyConstants.CrossCorrelationMaximumLagSteps
+    ) => CalculateCorrelation(leftPoints.AsSpan(), rightPoints.AsSpan(), maxLagSteps);
+
+    public static TimeSeriesCorrelation? CalculateCorrelation(
+        ReadOnlySpan<TimeSeriesPoint> leftPoints,
+        ReadOnlySpan<TimeSeriesPoint> rightPoints,
+        int maxLagSteps = MeterologyConstants.CrossCorrelationMaximumLagSteps
     )
     {
         double[] leftValues;
@@ -298,7 +309,16 @@ public static class MeterologyTimeSeriesAnalyzer
             return [];
         }
 
-        TimeSeriesPoint[] orderedPoints = OrderPoints(points);
+        return CalculatePowerSpectralDensityFromOrderedPoints(OrderPoints(points));
+    }
+
+    private static SpectralComponent[] CalculatePowerSpectralDensityFromOrderedPoints(TimeSeriesPoint[] orderedPoints)
+    {
+        if (orderedPoints.Length < 4)
+        {
+            return [];
+        }
+
         double averageIntervalHours = CalculateAverageIntervalHours(orderedPoints);
         if (averageIntervalHours <= 0.0)
         {
@@ -351,7 +371,18 @@ public static class MeterologyTimeSeriesAnalyzer
             return [];
         }
 
-        TimeSeriesPoint[] orderedPoints = OrderPoints(points);
+        return CalculateAllanDeviationProfileFromOrderedPoints(OrderPoints(points));
+    }
+
+    private static AllanDeviationPoint[] CalculateAllanDeviationProfileFromOrderedPoints(
+        TimeSeriesPoint[] orderedPoints
+    )
+    {
+        if (orderedPoints.Length < 3)
+        {
+            return [];
+        }
+
         double averageIntervalHours = CalculateAverageIntervalHours(orderedPoints);
         if (averageIntervalHours <= 0.0)
         {
@@ -382,7 +413,9 @@ public static class MeterologyTimeSeriesAnalyzer
         return allanDeviationPoints.Count == 0 ? [] : [.. allanDeviationPoints];
     }
 
-    public static TimeSeriesSignalAnalysis? AnalyzeSignal(TimeSeriesPoint[] points)
+    public static TimeSeriesSignalAnalysis? AnalyzeSignal(TimeSeriesPoint[] points) => AnalyzeSignal(points.AsSpan());
+
+    public static TimeSeriesSignalAnalysis? AnalyzeSignal(ReadOnlySpan<TimeSeriesPoint> points)
     {
         if (points.Length < 3)
         {
@@ -390,8 +423,8 @@ public static class MeterologyTimeSeriesAnalyzer
         }
 
         TimeSeriesPoint[] orderedPoints = OrderPoints(points);
-        SpectralComponent[] powerSpectralDensity = CalculatePowerSpectralDensity(orderedPoints);
-        AllanDeviationPoint[] allanDeviationProfile = CalculateAllanDeviationProfile(orderedPoints);
+        SpectralComponent[] powerSpectralDensity = CalculatePowerSpectralDensityFromOrderedPoints(orderedPoints);
+        AllanDeviationPoint[] allanDeviationProfile = CalculateAllanDeviationProfileFromOrderedPoints(orderedPoints);
         SpectralComponent? dominantComponent = null;
         for (int componentIndex = 0; componentIndex < powerSpectralDensity.Length; componentIndex++)
         {
@@ -572,9 +605,11 @@ public static class MeterologyTimeSeriesAnalyzer
         return [.. detectedEvents];
     }
 
-    private static TimeSeriesPoint[] OrderPoints(TimeSeriesPoint[] points)
+    private static TimeSeriesPoint[] OrderPoints(TimeSeriesPoint[] points) => OrderPoints(points.AsSpan());
+
+    private static TimeSeriesPoint[] OrderPoints(ReadOnlySpan<TimeSeriesPoint> points)
     {
-        TimeSeriesPoint[] orderedPoints = [.. points];
+        TimeSeriesPoint[] orderedPoints = points.ToArray();
         Array.Sort(
             orderedPoints,
             static (leftPoint, rightPoint) => leftPoint.ObservedAtUtc.CompareTo(rightPoint.ObservedAtUtc)
@@ -825,9 +860,55 @@ public static class MeterologyTimeSeriesAnalyzer
         return [.. changePoints];
     }
 
+    private static int CountChangePointsFromOrderedPoints(
+        TimeSeriesPoint[] orderedPoints,
+        double sigmaThreshold = MeterologyConstants.TimeSeriesChangePointSigmaThreshold
+    )
+    {
+        if (orderedPoints.Length < 2)
+        {
+            return 0;
+        }
+
+        int deltaCount = orderedPoints.Length - 1;
+        double sumOfDeltas = 0.0;
+        for (int pointIndex = 1; pointIndex < orderedPoints.Length; pointIndex++)
+        {
+            sumOfDeltas += orderedPoints[pointIndex].Value - orderedPoints[pointIndex - 1].Value;
+        }
+
+        double meanDelta = sumOfDeltas / deltaCount;
+        double varianceAccumulator = 0.0;
+        for (int pointIndex = 1; pointIndex < orderedPoints.Length; pointIndex++)
+        {
+            double delta = orderedPoints[pointIndex].Value - orderedPoints[pointIndex - 1].Value;
+            double centeredDelta = delta - meanDelta;
+            varianceAccumulator += centeredDelta * centeredDelta;
+        }
+
+        double deltaStandardDeviation = Math.Sqrt(varianceAccumulator / deltaCount);
+        if (deltaStandardDeviation <= double.Epsilon)
+        {
+            return 0;
+        }
+
+        int changePointCount = 0;
+        for (int pointIndex = 1; pointIndex < orderedPoints.Length; pointIndex++)
+        {
+            double delta = orderedPoints[pointIndex].Value - orderedPoints[pointIndex - 1].Value;
+            double zScore = (delta - meanDelta) / deltaStandardDeviation;
+            if (Math.Abs(zScore) >= sigmaThreshold)
+            {
+                changePointCount++;
+            }
+        }
+
+        return changePointCount;
+    }
+
     private static int AlignCommonSamples(
-        TimeSeriesPoint[] leftPoints,
-        TimeSeriesPoint[] rightPoints,
+        ReadOnlySpan<TimeSeriesPoint> leftPoints,
+        ReadOnlySpan<TimeSeriesPoint> rightPoints,
         out double[] leftValues,
         out double[] rightValues,
         out double averageIntervalHours

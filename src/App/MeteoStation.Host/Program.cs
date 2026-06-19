@@ -11,36 +11,10 @@ using MeteoStation.Storage.Jsonl;
 using MeteoStation.Storage.Sqlite;
 using Microsoft.Extensions.Logging;
 using ZLogger;
-using ZLogger.Providers;
 
 using var bootstrapLoggerFactory = LoggerFactory.Create(logging =>
 {
-    logging.AddZLoggerConsole(options =>
-    {
-        options.UsePlainTextFormatter(formatter =>
-        {
-            formatter.SetPrefixFormatter(
-                $"[{0:longdate}] [{1:short}] [{2}] ",
-                (in MessageTemplate template, in LogInfo info) =>
-                    template.Format(info.Timestamp, info.LogLevel, info.Category)
-            );
-        });
-    });
-    logging.AddZLoggerRollingFile(options =>
-    {
-        options.FilePathSelector = (timestamp, sequenceNumber) =>
-            $"logs/meteostation_{timestamp.ToLocalTime():yyyy-MM-dd}_{sequenceNumber:000}.log";
-        options.RollingInterval = RollingInterval.Day;
-        options.RollingSizeKB = 10240; // 10MB
-        options.UsePlainTextFormatter(formatter =>
-        {
-            formatter.SetPrefixFormatter(
-                $"[{0:longdate}] [{1:short}] [{2}] ",
-                (in MessageTemplate template, in LogInfo info) =>
-                    template.Format(info.Timestamp, info.LogLevel, info.Category)
-            );
-        });
-    });
+    logging.AddMeteoStationLogging();
 });
 var bootstrapLogger = bootstrapLoggerFactory.CreateLogger("Program");
 
@@ -52,32 +26,7 @@ try
 
     // Configure logging flow from start of app properly
     builder.Logging.ClearProviders();
-    builder.Logging.AddZLoggerConsole(options =>
-    {
-        options.UsePlainTextFormatter(formatter =>
-        {
-            formatter.SetPrefixFormatter(
-                $"[{0:longdate}] [{1:short}] [{2}] ",
-                (in MessageTemplate template, in LogInfo info) =>
-                    template.Format(info.Timestamp, info.LogLevel, info.Category)
-            );
-        });
-    });
-    builder.Logging.AddZLoggerRollingFile(options =>
-    {
-        options.FilePathSelector = (timestamp, sequenceNumber) =>
-            $"logs/meteostation_{timestamp.ToLocalTime():yyyy-MM-dd}_{sequenceNumber:000}.log";
-        options.RollingInterval = RollingInterval.Day;
-        options.RollingSizeKB = 10240; // 10MB
-        options.UsePlainTextFormatter(formatter =>
-        {
-            formatter.SetPrefixFormatter(
-                $"[{0:longdate}] [{1:short}] [{2}] ",
-                (in MessageTemplate template, in LogInfo info) =>
-                    template.Format(info.Timestamp, info.LogLevel, info.Category)
-            );
-        });
-    });
+    builder.Logging.AddMeteoStationLogging();
 
     builder.Services.AddMeteoStationConfiguration(builder.Configuration);
     builder.Services.AddMeteoStationHardware();
@@ -88,6 +37,7 @@ try
     builder.Services.AddMeteoStationRules();
     builder.Services.AddMeteoStationAcquisition();
     builder.Services.AddMeteoStationObservability();
+    builder.Services.AddSingleton<LiveFrameStreamRenderer>();
 
     builder.Services.ConfigureHttpJsonOptions(options =>
     {

@@ -1,6 +1,7 @@
 using MeteoStation.Abstractions.Rules;
 using MeteoStation.Abstractions.Telemetry;
 using MeteoStation.Host.UiModels;
+using MeteoStation.Meterology;
 
 namespace MeteoStation.Host.Queries;
 
@@ -22,7 +23,7 @@ public static class ViewMapping
             reading.AbsoluteHumidityGM3,
             reading.GasScorePercent,
             reading.PressureTrendHPa1h,
-            reading.Meterology,
+            reading.CalculateMeterology(),
             reading.Fields,
             reading.Quality,
             reading.IsWarmup,

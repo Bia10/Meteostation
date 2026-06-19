@@ -17,7 +17,7 @@ public sealed class WeatherReadingEventBus : IDisposable
             SingleWriter = false,
         }
     );
-    private readonly HashSet<Channel<ProcessedWeatherReading>> _subscribers = [];
+    private Channel<ProcessedWeatherReading>[] _subscribers = [];
     private bool _disposed;
 
     public ChannelReader<ProcessedWeatherReading> Readings => _readings.Reader;
@@ -41,28 +41,21 @@ public sealed class WeatherReadingEventBus : IDisposable
             }
             else
             {
-                _subscribers.Add(channel);
+                var subscribers = new Channel<ProcessedWeatherReading>[_subscribers.Length + 1];
+                Array.Copy(_subscribers, subscribers, _subscribers.Length);
+                subscribers[^1] = channel;
+                Volatile.Write(ref _subscribers, subscribers);
             }
         }
 
-        return new WeatherReadingSubscription(channel.Reader, () => Unsubscribe(channel));
+        return new WeatherReadingSubscription(this, channel);
     }
 
     public bool Publish(in ProcessedWeatherReading reading)
     {
         bool published = _readings.Writer.TryWrite(reading);
 
-        Channel<ProcessedWeatherReading>[] subscribers;
-        lock (_gate)
-        {
-            if (_disposed)
-            {
-                return published;
-            }
-
-            subscribers = [.. _subscribers];
-        }
-
+        var subscribers = Volatile.Read(ref _subscribers);
         for (int subscriberIndex = 0; subscriberIndex < subscribers.Length; subscriberIndex++)
         {
             subscribers[subscriberIndex].Writer.TryWrite(reading);
@@ -82,8 +75,8 @@ public sealed class WeatherReadingEventBus : IDisposable
             }
 
             _disposed = true;
-            subscribers = [.. _subscribers];
-            _subscribers.Clear();
+            subscribers = _subscribers;
+            Volatile.Write(ref _subscribers, []);
         }
 
         _readings.Writer.TryComplete();
@@ -97,24 +90,51 @@ public sealed class WeatherReadingEventBus : IDisposable
     {
         lock (_gate)
         {
-            _subscribers.Remove(channel);
+            int channelIndex = Array.IndexOf(_subscribers, channel);
+            if (channelIndex < 0)
+            {
+                return;
+            }
+
+            if (_subscribers.Length == 1)
+            {
+                Volatile.Write(ref _subscribers, []);
+            }
+            else
+            {
+                var subscribers = new Channel<ProcessedWeatherReading>[_subscribers.Length - 1];
+                if (channelIndex > 0)
+                {
+                    Array.Copy(_subscribers, 0, subscribers, 0, channelIndex);
+                }
+
+                int remainingCount = _subscribers.Length - channelIndex - 1;
+                if (remainingCount > 0)
+                {
+                    Array.Copy(_subscribers, channelIndex + 1, subscribers, channelIndex, remainingCount);
+                }
+
+                Volatile.Write(ref _subscribers, subscribers);
+            }
         }
 
         channel.Writer.TryComplete();
     }
 
-    public sealed class WeatherReadingSubscription(ChannelReader<ProcessedWeatherReading> reader, Action unsubscribe)
-        : IDisposable
+    public sealed class WeatherReadingSubscription(
+        WeatherReadingEventBus owner,
+        Channel<ProcessedWeatherReading> channel
+    ) : IDisposable
     {
         private int _disposed;
 
-        public ChannelReader<ProcessedWeatherReading> Reader { get; } = reader;
+        public ChannelReader<ProcessedWeatherReading> Reader { get; } = channel.Reader;
 
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _disposed, 1) == 0)
             {
-                unsubscribe();
+                owner.Unsubscribe(channel);
             }
         }
     }

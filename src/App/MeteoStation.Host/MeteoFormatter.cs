@@ -21,6 +21,17 @@ public static class MeteoFormatter
             _ => "quality-unknown",
         };
 
+    public static string LabelForQuality(ReadingQuality quality) =>
+        quality switch
+        {
+            ReadingQuality.Good => "Good",
+            ReadingQuality.Warmup => "Warmup",
+            ReadingQuality.Partial => "Partial",
+            ReadingQuality.Suspicious => "Suspicious",
+            ReadingQuality.Failed => "Failed",
+            _ => "Unknown",
+        };
+
     public static string CssForStationStatus(string? statusClass, ReadingQuality quality) =>
         statusClass switch
         {

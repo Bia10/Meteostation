@@ -4,10 +4,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\Domain\MeteoStation.Meterology\MeteoStation.Meterology.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
     <PackageReference Include="Bia.ValueBuffers" />
     <PackageReference Include="ValueResult" />
     <PackageReference Include="System.Device.Gpio" />

@@ -149,7 +149,7 @@ else
 }
 
 @functions {
-    public LayoutView LayoutModel => new("Failures", Model.GeneratedAtUtc, 10, "/failures");
+    public LayoutView LayoutModel => new("Failures", Model.GeneratedAtUtc, 10, "/failures", Model.TextGlowEnabled);
 
     private bool IsState(string state) => string.Equals(Model.State, state, StringComparison.OrdinalIgnoreCase);
 

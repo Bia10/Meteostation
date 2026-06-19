@@ -15,7 +15,7 @@ public sealed class TelemetryEnricher(ITelemetryValidator validator) : ITelemetr
     )
     {
         ReadingQuality quality = validator.Validate(raw, isWarmup);
-        var meterology = MeterologyCalculator.Calculate(raw.MeterologyInput);
+        var meterology = MeterologyCalculator.Calculate(raw.ToMeterologyInput());
 
         return new ProcessedWeatherReading(
             endpoint,

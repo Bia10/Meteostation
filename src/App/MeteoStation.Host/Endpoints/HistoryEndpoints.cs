@@ -1,5 +1,6 @@
 using MeteoStation.Abstractions.Storage;
 using MeteoStation.Abstractions.Telemetry;
+using MeteoStation.Configuration;
 using MeteoStation.Host.Queries;
 using MeteoStation.Host.Slices;
 using MeteoStation.Host.UiModels;
@@ -38,13 +39,16 @@ public static class HistoryEndpoints
                 double? maxPressure,
                 double? minGas,
                 double? maxGas,
+                IMeteoStationSettings settings,
                 IReadingStore readings,
                 HttpContext context,
                 CancellationToken ct
             ) =>
             {
+                await settings.InitializeAsync(ct);
+                bool textGlowEnabled = settings.Current.Ui.TextGlowEnabled;
                 string? normalizedStationId = string.IsNullOrWhiteSpace(stationId) ? null : stationId.Trim();
-                (TimeSpan span, string normalizedRange) = NormalizeRange(range);
+                (TimeSpan span, string normalizedRange) = ReadingRange.Normalize(range);
                 ReadingQuality? normalizedQuality = NormalizeQuality(quality, out string normalizedQualityLabel);
                 int normalizedCount = NormalizeCount(count);
                 var filters = new HistoryFilters(
@@ -62,7 +66,7 @@ public static class HistoryEndpoints
                     normalizedStationId,
                     from,
                     to,
-                    ChartEndpoints.GetQueryLimit(normalizedRange),
+                    ReadingRange.GetChartQueryLimit(normalizedRange),
                     ct
                 );
                 int totalCount = CountMatchingRows(rows, filters, ct);
@@ -78,6 +82,7 @@ public static class HistoryEndpoints
                     .Create(
                         new HistoryView(
                             DateTimeOffset.UtcNow,
+                            textGlowEnabled,
                             normalizedStationId,
                             normalizedRange,
                             normalizedQualityLabel,
@@ -103,14 +108,6 @@ public static class HistoryEndpoints
         );
         return endpoints;
     }
-
-    private static (TimeSpan Span, string Label) NormalizeRange(string? range) =>
-        range switch
-        {
-            "1h" => (TimeSpan.FromHours(1), "1h"),
-            "7d" => (TimeSpan.FromDays(7), "7d"),
-            _ => (TimeSpan.FromHours(24), "24h"),
-        };
 
     private static ReadingQuality? NormalizeQuality(string? quality, out string label)
     {

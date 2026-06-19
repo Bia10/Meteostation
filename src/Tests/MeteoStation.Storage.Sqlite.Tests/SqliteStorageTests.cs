@@ -293,7 +293,12 @@ public class SqliteStorageTests : IDisposable
             {
                 Acquisition = new AcquisitionOptions { DefaultPeriodMs = 2_000, DefaultI2cFrequencyKHz = 100 },
                 Rules = new RuleOptions { FrostWarningC = 1.0, HighHumidityPercent = 70.0 },
-                Ui = new UiOptions { StatusSnapshotSeconds = 5, ChartSnapshotSeconds = 1 },
+                Ui = new UiOptions
+                {
+                    StatusSnapshotSeconds = 5,
+                    ChartSnapshotSeconds = 1,
+                    TextGlowEnabled = true,
+                },
                 Adapters =
                 [
                     new AdapterOptions
@@ -320,7 +325,12 @@ public class SqliteStorageTests : IDisposable
             {
                 Acquisition = new AcquisitionOptions { DefaultPeriodMs = 5_000, DefaultI2cFrequencyKHz = 400 },
                 Rules = new RuleOptions { FrostWarningC = 3.5, HighHumidityPercent = 82.0 },
-                Ui = new UiOptions { StatusSnapshotSeconds = 2, ChartSnapshotSeconds = 1 },
+                Ui = new UiOptions
+                {
+                    StatusSnapshotSeconds = 2,
+                    ChartSnapshotSeconds = 1,
+                    TextGlowEnabled = false,
+                },
                 Adapters =
                 [
                     new RuntimeAdapterSettings
@@ -343,17 +353,20 @@ public class SqliteStorageTests : IDisposable
         await Assert.That(current.Rules.FrostWarningC).IsEqualTo(3.5);
         await Assert.That(current.Ui.StatusSnapshotSeconds).IsEqualTo(2);
         await Assert.That(current.Ui.ChartSnapshotSeconds).IsEqualTo(1);
+        await Assert.That(current.Ui.TextGlowEnabled).IsFalse();
         await Assert.That(current.Adapters).Count().IsEqualTo(1);
         await Assert.That(current.Adapters[0].I2cFrequencyKHz).IsEqualTo<uint?>(400);
         await Assert.That(current.Adapters[0].PeriodMs).IsEqualTo<int?>(1_500);
 
         current.Acquisition.DefaultPeriodMs = 1;
         current.Ui.StatusSnapshotSeconds = 1;
+        current.Ui.TextGlowEnabled = true;
         current.Adapters[0].PeriodMs = 2;
         var protectedSnapshot = reloadedSettings.Current;
 
         await Assert.That(protectedSnapshot.Acquisition.DefaultPeriodMs).IsEqualTo(5_000);
         await Assert.That(protectedSnapshot.Ui.StatusSnapshotSeconds).IsEqualTo(2);
+        await Assert.That(protectedSnapshot.Ui.TextGlowEnabled).IsFalse();
         await Assert.That(protectedSnapshot.Adapters[0].PeriodMs).IsEqualTo<int?>(1_500);
     }
 }

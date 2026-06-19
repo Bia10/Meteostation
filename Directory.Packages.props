@@ -16,6 +16,7 @@
     <PackageVersion Include="Iot.Device.Bindings" Version="4.2.0" />
     <PackageVersion Include="UnitsNet" Version="5.75.0" />
     <PackageVersion Include="CsSqlite" Version="1.2.0" />
+    <PackageVersion Include="CsSqlite.Native" Version="1.2.0" />
     <PackageVersion Include="ZLogger" Version="2.5.10" />
     <PackageVersion Include="Bia.ValueBuffers" Version="0.9.0" />
     <PackageVersion Include="ValueResult" Version="1.0.1" />
