@@ -15,36 +15,56 @@ public static class StatusEndpoints
             "/status",
             async (
                 MeteoStationOptions options,
+                IMeteoStationSettings settings,
                 IReadingStore readings,
+                IStatusStore statuses,
                 AdapterFleetService fleet,
                 HttpContext context,
                 CancellationToken ct
             ) =>
             {
-                var latest = await readings.GetLatestForAllStationsAsync(ct);
-                var views = new StationLatestView[latest.Length];
-
-                for (int i = 0; i < latest.Length; i++)
+                await settings.InitializeAsync(ct);
+                var topology = await DashboardQuery.LoadAsync(
+                    settings.Current.ApplyTo(options),
+                    readings,
+                    statuses,
+                    fleet,
+                    ct
+                );
+                var adapterViews = new AdapterStatusView[topology.Adapters.Length];
+                int sensorCount = 0;
+                for (int i = 0; i < topology.Adapters.Length; i++)
                 {
-                    views[i] = ViewMapping.ToView(in latest[i]);
+                    adapterViews[i] = new AdapterStatusView(
+                        topology.Adapters[i].Name,
+                        topology.Adapters[i].Serial,
+                        topology.Adapters[i].IsConnected,
+                        topology.Adapters[i].Sensors.Length,
+                        topology.Adapters[i].I2cFrequencyKHz,
+                        topology.Adapters[i].ActiveI2cFrequencyKHz,
+                        topology.Adapters[i].ReconnectState,
+                        topology.Adapters[i].ReconnectLabel,
+                        topology.Adapters[i].ReconnectRequestedAtUtc,
+                        topology.Adapters[i].ReconnectCompletedAtUtc,
+                        topology.Adapters[i].ReconnectMessage
+                    );
+                    sensorCount += topology.Adapters[i].Sensors.Length;
                 }
 
-                var adapterViews = new AdapterStatusView[options.Adapters.Length];
-                for (int i = 0; i < options.Adapters.Length; i++)
+                var sensorViews = new DashboardSensorView[sensorCount];
+                int sensorViewIndex = 0;
+                for (int adapterIndex = 0; adapterIndex < topology.Adapters.Length; adapterIndex++)
                 {
-                    var adapter = options.Adapters[i];
-                    bool isConnected = fleet.IsAdapterActive(adapter.Serial);
-                    adapterViews[i] = new AdapterStatusView(
-                        adapter.Name,
-                        adapter.Serial,
-                        isConnected,
-                        adapter.Sensors.Length
-                    );
+                    var sensors = topology.Adapters[adapterIndex].Sensors;
+                    for (int sensorIndex = 0; sensorIndex < sensors.Length; sensorIndex++)
+                    {
+                        sensorViews[sensorViewIndex++] = sensors[sensorIndex];
+                    }
                 }
 
                 context.Response.ContentType = "text/html; charset=utf-8";
                 await Status
-                    .Create(new StatusView(DateTimeOffset.UtcNow, "Host running", views, adapterViews))
+                    .Create(new StatusView(topology.GeneratedAtUtc, "Host running", sensorViews, adapterViews))
                     .RenderAsync(context.Response.BodyWriter);
             }
         );

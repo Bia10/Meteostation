@@ -1,9 +1,8 @@
-using System.Globalization;
 using MeteoStation.Abstractions.Storage;
+using MeteoStation.Acquisition;
 using MeteoStation.Configuration;
 using MeteoStation.Host.Queries;
 using MeteoStation.Host.Slices;
-using MeteoStation.Host.UiModels;
 
 namespace MeteoStation.Host.Endpoints;
 
@@ -15,13 +14,22 @@ public static class StationEndpoints
             "/stations",
             async (
                 MeteoStationOptions options,
+                IMeteoStationSettings settings,
                 IReadingStore readings,
-                IAlertStore alerts,
+                IStatusStore statuses,
+                AdapterFleetService fleet,
                 HttpContext context,
                 CancellationToken ct
             ) =>
             {
-                var model = await DashboardQuery.LoadAsync(options, readings, alerts, ct);
+                await settings.InitializeAsync(ct);
+                var model = await DashboardQuery.LoadAsync(
+                    settings.Current.ApplyTo(options),
+                    readings,
+                    statuses,
+                    fleet,
+                    ct
+                );
                 context.Response.ContentType = "text/html; charset=utf-8";
                 await Stations.Create(model).RenderAsync(context.Response.BodyWriter);
             }
@@ -29,7 +37,15 @@ public static class StationEndpoints
 
         endpoints.MapGet(
             "/stations/{stationId}",
-            async (string stationId, IReadingStore readings, HttpContext context, CancellationToken ct) =>
+            async (
+                string stationId,
+                string? range,
+                string? metric,
+                string? tab,
+                IReadingStore readings,
+                HttpContext context,
+                CancellationToken ct
+            ) =>
             {
                 if (string.IsNullOrWhiteSpace(stationId))
                 {
@@ -38,19 +54,13 @@ public static class StationEndpoints
                     return;
                 }
 
-                var latest = await readings.GetLatestAsync(stationId, ct);
-                if (latest is null)
+                var model = await StationDetailQuery.LoadShellAsync(stationId, range, metric, tab, readings, ct);
+                if (model is null)
                 {
                     context.Response.StatusCode = StatusCodes.Status404NotFound;
                     return;
                 }
 
-                var model = new HistoryView(
-                    DateTimeOffset.UtcNow,
-                    stationId,
-                    "latest",
-                    [ViewMapping.ToView(latest.Value)]
-                );
                 context.Response.ContentType = "text/html; charset=utf-8";
                 await StationDetail.Create(model).RenderAsync(context.Response.BodyWriter);
             }

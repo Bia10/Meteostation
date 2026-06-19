@@ -10,6 +10,7 @@ public static class ViewMapping
         new(
             reading.Endpoint.StationId,
             reading.Endpoint.Location,
+            reading.Endpoint.ElevationM,
             reading.Endpoint.AdapterSerial,
             reading.Endpoint.I2cAddress,
             reading.ObservedAtUtc,
@@ -20,9 +21,16 @@ public static class ViewMapping
             reading.DewPointC,
             reading.AbsoluteHumidityGM3,
             reading.GasScorePercent,
+            reading.PressureTrendHPa1h,
+            reading.Meterology,
             reading.Fields,
             reading.Quality,
-            reading.IsWarmup
+            reading.IsWarmup,
+            null,
+            null,
+            null,
+            null,
+            0
         );
 
     public static AlertView ToView(in AlertEvent alert) =>

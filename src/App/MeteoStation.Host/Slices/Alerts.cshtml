@@ -1,7 +1,139 @@
 @inherits RazorSlice<AlertListView>
 @implements IUsesLayout<Layout, LayoutView>
 
-<h2>Alerts</h2>
+<header class="page-header">
+    <h1 id="alerts-title">Alerts</h1>
+</header>
+
+<form method="get" action="/alerts" class="toolbar history-toolbar alerts-toolbar">
+    <input type="hidden" name="page" value="1">
+    <div class="filter-field filter-station">
+        <label for="alerts-station">Station</label>
+        <input id="alerts-station" name="stationId" value="@(Model.StationId ?? string.Empty)" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="filter-field">
+        <label for="alerts-range">Range</label>
+        <select id="alerts-range" name="range">
+            <option value="1h" selected="@(Model.Range == "1h")">1 hour</option>
+            <option value="24h" selected="@(Model.Range == "24h")">24 hours</option>
+            <option value="7d" selected="@(Model.Range == "7d")">7 days</option>
+        </select>
+    </div>
+    <div class="filter-field">
+        <label for="alerts-count">Count</label>
+        <select id="alerts-count" name="count">
+            <option value="10" selected="@(Model.Count == 10)">10</option>
+            <option value="25" selected="@(Model.Count == 25)">25</option>
+            <option value="50" selected="@(Model.Count == 50)">50</option>
+            <option value="100" selected="@(Model.Count == 100)">100</option>
+            <option value="250" selected="@(Model.Count == 250)">250</option>
+            <option value="500" selected="@(Model.Count == 500)">500</option>
+        </select>
+    </div>
+    <div class="filter-field">
+        <label for="alerts-severity">Severity</label>
+        <select id="alerts-severity" name="severity">
+            <option value="all" selected="@IsSeverity("all")">All</option>
+            <option value="Info" selected="@IsSeverity("Info")">Info</option>
+            <option value="Warning" selected="@IsSeverity("Warning")">Warning</option>
+            <option value="Critical" selected="@IsSeverity("Critical")">Critical</option>
+        </select>
+    </div>
+    <fieldset class="value-filter-group">
+        <legend>Text</legend>
+        <div class="alert-filter-grid">
+            <div class="filter-field">
+                <label for="alerts-rule">Rule</label>
+                <input id="alerts-rule" name="rule" value="@(Model.RuleName ?? string.Empty)" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="filter-field">
+                <label for="alerts-message">Message</label>
+                <input id="alerts-message" name="message" value="@(Model.Message ?? string.Empty)" autocomplete="off" spellcheck="false">
+            </div>
+        </div>
+    </fieldset>
+    <div class="history-toolbar-actions">
+        <button type="submit">Apply filters</button>
+        <a class="station-card-action" href="/alerts">Reset</a>
+    </div>
+</form>
+
+<section class="history-result-bar" aria-label="Alert results">
+    <p>
+        Showing @Model.FirstItemNumber-@Model.LastItemNumber of @Model.TotalCount
+    </p>
+    <nav class="pagination" aria-label="Alert pages">
+        @if (Model.HasPreviousPage)
+        {
+            <a href="@PageHref(1)">First</a>
+            <a href="@PageHref(Model.Page - 1)">Previous</a>
+        }
+        else
+        {
+            <span aria-disabled="true">First</span>
+            <span aria-disabled="true">Previous</span>
+        }
+
+        @for (int pageNumber = FirstVisiblePage(); pageNumber <= LastVisiblePage(); pageNumber++)
+        {
+            if (pageNumber == Model.Page)
+            {
+                <span class="is-active" aria-current="page">@pageNumber</span>
+            }
+            else
+            {
+                <a href="@PageHref(pageNumber)">@pageNumber</a>
+            }
+        }
+
+        @if (Model.HasNextPage)
+        {
+            <a href="@PageHref(Model.Page + 1)">Next</a>
+            <a href="@PageHref(Model.TotalPages)">Last</a>
+        }
+        else
+        {
+            <span aria-disabled="true">Next</span>
+            <span aria-disabled="true">Last</span>
+        }
+    </nav>
+</section>
+
 @(await RenderPartialAsync<AlertTable, AlertView[]>(Model.Alerts))
 
-@functions { public LayoutView LayoutModel => new("Alerts", Model.GeneratedAtUtc, 10); }
+@functions {
+    public LayoutView LayoutModel => new("Alerts", Model.GeneratedAtUtc, 10, "/alerts");
+
+    private bool IsSeverity(string severity) => string.Equals(Model.Severity, severity, StringComparison.OrdinalIgnoreCase);
+
+    private int FirstVisiblePage() => Math.Max(1, Model.Page - 2);
+
+    private int LastVisiblePage() => Math.Min(Model.TotalPages, Model.Page + 2);
+
+    private string PageHref(int page)
+    {
+        var query = new List<string>(8);
+        Add(query, "stationId", Model.StationId);
+        Add(query, "range", Model.Range);
+        Add(query, "count", Model.Count);
+        Add(query, "severity", Model.Severity);
+        Add(query, "rule", Model.RuleName);
+        Add(query, "message", Model.Message);
+        Add(query, "page", page);
+
+        return string.Create(CultureInfo.InvariantCulture, $"/alerts?{string.Join('&', query)}");
+    }
+
+    private static void Add(List<string> query, string key, string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || (key == "severity" && value == "all"))
+        {
+            return;
+        }
+
+        query.Add($"{Uri.EscapeDataString(key)}={Uri.EscapeDataString(value)}");
+    }
+
+    private static void Add(List<string> query, string key, int value) =>
+        query.Add($"{Uri.EscapeDataString(key)}={value.ToString(CultureInfo.InvariantCulture)}");
+}

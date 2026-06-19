@@ -3,9 +3,11 @@ using System.Diagnostics.Metrics;
 using MeteoStation.Abstractions.Hardware;
 using MeteoStation.Abstractions.Status;
 using MeteoStation.Abstractions.Storage;
+using MeteoStation.Abstractions.Telemetry;
 using MeteoStation.Configuration;
 using MeteoStation.Pipeline;
 using Microsoft.Extensions.Logging;
+using ZLogger;
 
 namespace MeteoStation.Acquisition;
 
@@ -13,7 +15,7 @@ public sealed class AdapterWorker : IAdapterWorker
 {
     private readonly AdapterOptions _options;
     private readonly AcquisitionOptions _acquisition;
-    private readonly TelemetryPipeline _pipeline;
+    private readonly ITelemetryPipeline _pipeline;
     private readonly AdapterConcurrencyLimiter _limiter;
     private readonly IStatusStore _statusStore;
     private readonly IWeatherSensorFactory _sensorFactory;
@@ -22,19 +24,24 @@ public sealed class AdapterWorker : IAdapterWorker
     private readonly II2cWeatherSensor[] _sensors;
     private readonly long[] _sampleIndexes;
     private readonly int[] _consecutiveFailures;
+    private readonly uint _configuredI2cFrequencyKHz;
     private readonly int _warmupSamples;
 
     private static readonly Meter Meter = new("MeteoStation");
+    private static readonly TimeSpan I2cBusSettleDelay = TimeSpan.FromMilliseconds(20);
+    private static readonly uint[] RecoveryI2cFrequencyKHz = [1_000, 400, 100];
     private static readonly Counter<long> ReadingsCounter = Meter.CreateCounter<long>("meteostation_readings_total");
     private static readonly Counter<long> ReadFailuresCounter = Meter.CreateCounter<long>(
         "meteostation_read_failures_total"
     );
 
+    public uint ActiveI2cFrequencyKHz => _device.I2cBusFrequencyKbps;
+
     public AdapterWorker(
         AdapterOptions options,
         AcquisitionOptions acquisition,
         IAdapterDevice device,
-        TelemetryPipeline pipeline,
+        ITelemetryPipeline pipeline,
         AdapterConcurrencyLimiter limiter,
         IStatusStore statusStore,
         IWeatherSensorFactory sensorFactory,
@@ -49,7 +56,8 @@ public sealed class AdapterWorker : IAdapterWorker
         _statusStore = statusStore;
         _sensorFactory = sensorFactory;
         _logger = logger;
-        _device.I2cBusFrequencyKbps = options.I2cFrequencyKHz ?? acquisition.DefaultI2cFrequencyKHz;
+        _configuredI2cFrequencyKHz = options.I2cFrequencyKHz ?? acquisition.DefaultI2cFrequencyKHz;
+        _device.I2cBusFrequencyKbps = _configuredI2cFrequencyKHz;
         _sensors = CreateSensors(_device, options);
         _sampleIndexes = new long[_sensors.Length];
         _consecutiveFailures = new int[_sensors.Length];
@@ -59,170 +67,11 @@ public sealed class AdapterWorker : IAdapterWorker
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        // Scan both addresses on startup
-        bool detected76 = _sensorFactory.TryDetect(_device, 0x76);
-        bool detected77 = _sensorFactory.TryDetect(_device, 0x77);
-
-        int detectedCount = (detected76 ? 1 : 0) + (detected77 ? 1 : 0);
-        if (detectedCount == 0)
-        {
-            _logger.LogWarning("Scan found 0 sensors on adapter {Serial}", _options.Serial);
-        }
-        else if (detectedCount == 1)
-        {
-            byte addr = detected76 ? (byte)0x76 : (byte)0x77;
-            _logger.LogInformation(
-                "Scan found 1 sensor on adapter {Serial} at address 0x{Address:X2}",
-                _options.Serial,
-                addr
-            );
-        }
-        else
-        {
-            _logger.LogInformation(
-                "Scan found 2 sensors on adapter {Serial} at addresses 0x76 and 0x77",
-                _options.Serial
-            );
-        }
-
-        // Warn if a physically present sensor is not configured
-        for (byte addr = 0x76; addr <= 0x77; addr++)
-        {
-            bool isDetected = addr == 0x76 ? detected76 : detected77;
-            if (isDetected)
-            {
-                bool isConfigured = false;
-                for (int j = 0; j < _sensors.Length; j++)
-                {
-                    if (_sensors[j].Endpoint.I2cAddress == addr)
-                    {
-                        isConfigured = true;
-                        break;
-                    }
-                }
-                if (!isConfigured)
-                {
-                    _logger.LogWarning(
-                        "BME680 sensor detected at address 0x{Address:X2} on adapter {Serial} but it is not configured in appsettings.json",
-                        addr,
-                        _options.Serial
-                    );
-                }
-            }
-        }
-
-        for (int i = 0; i < _sensors.Length; i++)
-        {
-            var sensor = _sensors[i];
-            byte addr = sensor.Endpoint.I2cAddress;
-            bool isDetected =
-                addr == 0x76 ? detected76 : (addr == 0x77 ? detected77 : _sensorFactory.TryDetect(_device, addr));
-
-            if (!isDetected)
-            {
-                _logger.LogWarning(
-                    "Sensor {StationId} on adapter {Serial} address 0x{Address:X2} is not physically connected (scan failed)",
-                    sensor.Endpoint.StationId,
-                    sensor.Endpoint.AdapterSerial,
-                    sensor.Endpoint.I2cAddress
-                );
-                _consecutiveFailures[i] = 1;
-                await _statusStore.UpsertAsync(
-                    new SensorStatus(
-                        sensor.Endpoint.StationId,
-                        sensor.Endpoint.AdapterSerial,
-                        sensor.Endpoint.I2cAddress,
-                        LastSeenUtc: DateTimeOffset.UtcNow,
-                        LastSuccessUtc: null,
-                        LastErrorUtc: DateTimeOffset.UtcNow,
-                        LastError: "Sensor not detected on I2C bus",
-                        ConsecutiveFailures: 1,
-                        State: SensorState.Offline
-                    ),
-                    cancellationToken
-                );
-                continue;
-            }
-
-            try
-            {
-                await sensor.InitializeAsync(cancellationToken);
-                _logger.LogInformation(
-                    "Sensor {StationId} initialized on adapter {Serial} address 0x{Address:X2}",
-                    sensor.Endpoint.StationId,
-                    sensor.Endpoint.AdapterSerial,
-                    sensor.Endpoint.I2cAddress
-                );
-
-                _consecutiveFailures[i] = 0;
-                await _statusStore.UpsertAsync(
-                    new SensorStatus(
-                        sensor.Endpoint.StationId,
-                        sensor.Endpoint.AdapterSerial,
-                        sensor.Endpoint.I2cAddress,
-                        LastSeenUtc: DateTimeOffset.UtcNow,
-                        LastSuccessUtc: DateTimeOffset.UtcNow,
-                        LastErrorUtc: null,
-                        LastError: null,
-                        ConsecutiveFailures: 0,
-                        State: SensorState.Healthy
-                    ),
-                    cancellationToken
-                );
-            }
-            catch (System.IO.IOException ioEx)
-            {
-                _logger.LogWarning(
-                    "Sensor {StationId} is not connected on adapter {Serial} address 0x{Address:X2}: {Message}",
-                    sensor.Endpoint.StationId,
-                    sensor.Endpoint.AdapterSerial,
-                    sensor.Endpoint.I2cAddress,
-                    ioEx.Message
-                );
-
-                _consecutiveFailures[i]++;
-                await _statusStore.UpsertAsync(
-                    new SensorStatus(
-                        sensor.Endpoint.StationId,
-                        sensor.Endpoint.AdapterSerial,
-                        sensor.Endpoint.I2cAddress,
-                        LastSeenUtc: DateTimeOffset.UtcNow,
-                        LastSuccessUtc: null,
-                        LastErrorUtc: DateTimeOffset.UtcNow,
-                        LastError: ioEx.Message,
-                        ConsecutiveFailures: _consecutiveFailures[i],
-                        State: SensorState.Offline
-                    ),
-                    cancellationToken
-                );
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(
-                    ex,
-                    "Unexpected error initializing sensor {StationId} on adapter {Serial} address 0x{Address:X2}",
-                    sensor.Endpoint.StationId,
-                    sensor.Endpoint.AdapterSerial,
-                    sensor.Endpoint.I2cAddress
-                );
-
-                _consecutiveFailures[i]++;
-                await _statusStore.UpsertAsync(
-                    new SensorStatus(
-                        sensor.Endpoint.StationId,
-                        sensor.Endpoint.AdapterSerial,
-                        sensor.Endpoint.I2cAddress,
-                        LastSeenUtc: DateTimeOffset.UtcNow,
-                        LastSuccessUtc: null,
-                        LastErrorUtc: DateTimeOffset.UtcNow,
-                        LastError: ex.Message,
-                        ConsecutiveFailures: _consecutiveFailures[i],
-                        State: SensorState.Offline
-                    ),
-                    cancellationToken
-                );
-            }
-        }
+        await TryResetAdapterControllerBeforeScanAsync(cancellationToken);
+        var scan = ScanKnownSensorAddresses();
+        LogSensorScan(scan);
+        WarnForUnconfiguredDetectedSensors(scan);
+        await InitializeSensorsAsync(scan, cancellationToken);
 
         using var timer = new PeriodicTimer(
             TimeSpan.FromMilliseconds(_options.PeriodMs ?? _acquisition.DefaultPeriodMs)
@@ -238,148 +87,549 @@ public sealed class AdapterWorker : IAdapterWorker
         }
     }
 
+    private (bool Detected76, bool Detected77) ScanKnownSensorAddresses() =>
+        (_sensorFactory.TryDetect(_device, 0x76), _sensorFactory.TryDetect(_device, 0x77));
+
+    private async ValueTask TryResetAdapterControllerBeforeScanAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            _logger.ZLogInformation($"Resetting adapter controller {_options.Serial} before I2C scan.");
+            _device.ResetController();
+            _device.I2cBusFrequencyKbps = _configuredI2cFrequencyKHz;
+            await WaitForI2cBusSettleAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.ZLogWarning(
+                $"Adapter controller reset before scan failed for {_options.Serial}; continuing with scan: {ex.Message}"
+            );
+        }
+    }
+
+    private void LogSensorScan((bool Detected76, bool Detected77) scan)
+    {
+        int detectedCount = (scan.Detected76 ? 1 : 0) + (scan.Detected77 ? 1 : 0);
+        if (detectedCount == 0)
+        {
+            _logger.ZLogWarning($"Scan found 0 sensors on adapter {_options.Serial}");
+            return;
+        }
+
+        if (detectedCount == 1)
+        {
+            byte address = scan.Detected76 ? (byte)0x76 : (byte)0x77;
+            _logger.ZLogInformation($"Scan found 1 sensor on adapter {_options.Serial} at address 0x{address:X2}");
+            return;
+        }
+
+        _logger.ZLogInformation($"Scan found 2 sensors on adapter {_options.Serial} at addresses 0x76 and 0x77");
+    }
+
+    private void WarnForUnconfiguredDetectedSensors((bool Detected76, bool Detected77) scan)
+    {
+        for (byte address = 0x76; address <= 0x77; address++)
+        {
+            if (IsKnownAddressDetected(address, scan) && !IsSensorAddressConfigured(address))
+            {
+                _logger.ZLogWarning(
+                    $"BME680 sensor detected at address 0x{address:X2} on adapter {_options.Serial} but it is not configured in appsettings.json"
+                );
+            }
+        }
+    }
+
+    private bool IsSensorAddressConfigured(byte address)
+    {
+        for (int i = 0; i < _sensors.Length; i++)
+        {
+            if (_sensors[i].Endpoint.I2cAddress == address)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsKnownAddressDetected(byte address, (bool Detected76, bool Detected77) scan) =>
+        address == 0x76 ? scan.Detected76
+        : address == 0x77 ? scan.Detected77
+        : _sensorFactory.TryDetect(_device, address);
+
+    private async ValueTask InitializeSensorsAsync(
+        (bool Detected76, bool Detected77) scan,
+        CancellationToken cancellationToken
+    )
+    {
+        for (int i = 0; i < _sensors.Length; i++)
+        {
+            await InitializeSensorAsync(i, scan, cancellationToken);
+        }
+    }
+
+    private async ValueTask InitializeSensorAsync(
+        int index,
+        (bool Detected76, bool Detected77) scan,
+        CancellationToken cancellationToken
+    )
+    {
+        var sensor = _sensors[index];
+        if (!IsKnownAddressDetected(sensor.Endpoint.I2cAddress, scan))
+        {
+            _logger.ZLogWarning(
+                $"Sensor {sensor.Endpoint.StationId} on adapter {sensor.Endpoint.AdapterSerial} address 0x{sensor.Endpoint.I2cAddress:X2} was not detected during scan. Attempting BME680 reset and initialization anyway."
+            );
+        }
+
+        var initialization = await TryOpenSensorWithBusFallbackAsync(
+            sensor,
+            reinitialize: false,
+            resetControllerOnFailure: true,
+            cancellationToken
+        );
+        if (initialization.Success)
+        {
+            _logger.ZLogInformation(
+                $"Sensor {sensor.Endpoint.StationId} initialized on adapter {sensor.Endpoint.AdapterSerial} address 0x{sensor.Endpoint.I2cAddress:X2}"
+            );
+
+            _consecutiveFailures[index] = 0;
+            await UpsertHealthyStatusAsync(sensor, cancellationToken);
+            return;
+        }
+
+        var error = initialization.Error;
+        if (error is System.IO.IOException ioEx)
+        {
+            _logger.ZLogWarning(
+                $"Sensor {sensor.Endpoint.StationId} is not connected on adapter {sensor.Endpoint.AdapterSerial} address 0x{sensor.Endpoint.I2cAddress:X2}: {ioEx.Message}"
+            );
+
+            _consecutiveFailures[index]++;
+            await UpsertOfflineStatusAsync(sensor, _consecutiveFailures[index], ioEx.Message, cancellationToken);
+            return;
+        }
+
+        string message = error?.Message ?? "Unknown initialization failure.";
+        _logger.ZLogError(
+            error,
+            $"Unexpected error initializing sensor {sensor.Endpoint.StationId} on adapter {sensor.Endpoint.AdapterSerial} address 0x{sensor.Endpoint.I2cAddress:X2}"
+        );
+
+        _consecutiveFailures[index]++;
+        await UpsertOfflineStatusAsync(sensor, _consecutiveFailures[index], message, cancellationToken);
+    }
+
+    private async ValueTask<(bool Success, Exception? Error)> TryOpenSensorWithBusFallbackAsync(
+        II2cWeatherSensor sensor,
+        bool reinitialize,
+        bool resetControllerOnFailure,
+        CancellationToken cancellationToken
+    )
+    {
+        uint startingFrequencyKHz = _device.I2cBusFrequencyKbps;
+        var rates = GetI2cRecoveryRates(startingFrequencyKHz);
+        var result = await TryOpenSensorAtRatesAsync(sensor, reinitialize, rates, cancellationToken);
+        if (result.Success)
+        {
+            return result;
+        }
+
+        if (!resetControllerOnFailure)
+        {
+            return (false, CreateI2cRecoveryException(rates, result.Error, controllerResetAttempted: false));
+        }
+
+        if (!TryResetAdapterController(sensor, out var resetError))
+        {
+            return (
+                false,
+                new System.IO.IOException(
+                    $"I2C recovery failed after trying {FormatI2cRates(rates)} kHz; adapter controller reset failed: {resetError?.Message}",
+                    resetError
+                )
+            );
+        }
+
+        _device.I2cBusFrequencyKbps = startingFrequencyKHz;
+        await WaitForI2cBusSettleAsync(cancellationToken);
+        result = await TryOpenSensorAtRatesAsync(sensor, reinitialize, rates, cancellationToken);
+        if (result.Success)
+        {
+            return result;
+        }
+
+        return (false, CreateI2cRecoveryException(rates, result.Error, controllerResetAttempted: true));
+    }
+
+    private async ValueTask<(bool Success, Exception? Error)> TryOpenSensorAtRatesAsync(
+        II2cWeatherSensor sensor,
+        bool reinitialize,
+        uint[] rates,
+        CancellationToken cancellationToken
+    )
+    {
+        Exception? lastError = null;
+        for (int i = 0; i < rates.Length; i++)
+        {
+            uint rate = rates[i];
+            var result = await TryOpenSensorAtRateAsync(
+                sensor,
+                reinitialize,
+                rate,
+                attempt: i + 1,
+                attempts: rates.Length,
+                firstRate: rates[0],
+                cancellationToken
+            );
+            if (result.Success)
+            {
+                return result;
+            }
+
+            lastError = result.Error;
+            if (i + 1 < rates.Length && result.Error is not null)
+            {
+                LogI2cOpenFailure(sensor, rate, result.Error);
+            }
+        }
+        return (false, lastError);
+    }
+
+    private async ValueTask<(bool Success, Exception? Error)> TryOpenSensorAtRateAsync(
+        II2cWeatherSensor sensor,
+        bool reinitialize,
+        uint rate,
+        int attempt,
+        int attempts,
+        uint firstRate,
+        CancellationToken cancellationToken
+    )
+    {
+        _logger.ZLogInformation(
+            $"Trying {GetI2cSpeedKind(rate, attempt)} I2C speed {rate} kHz for sensor {sensor.Endpoint.StationId} on {sensor.Endpoint.AdapterSerial} ({attempt}/{attempts})."
+        );
+
+        if (_device.I2cBusFrequencyKbps != rate)
+        {
+            _device.I2cBusFrequencyKbps = rate;
+            await WaitForI2cBusSettleAsync(cancellationToken);
+        }
+
+        try
+        {
+            await OpenSensorAsync(sensor, reinitialize, cancellationToken);
+            LogSuccessfulI2cOpen(sensor, rate, firstRate);
+            return (true, null);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return (false, ex);
+        }
+    }
+
+    private async ValueTask OpenSensorAsync(
+        II2cWeatherSensor sensor,
+        bool reinitialize,
+        CancellationToken cancellationToken
+    )
+    {
+        if (reinitialize)
+        {
+            await sensor.ReinitializeAsync(cancellationToken);
+            return;
+        }
+
+        await sensor.InitializeAsync(cancellationToken);
+    }
+
+    private string GetI2cSpeedKind(uint rate, int attempt) =>
+        rate == _configuredI2cFrequencyKHz ? "configured"
+        : attempt == 1 ? "current"
+        : "fallback";
+
+    private void LogSuccessfulI2cOpen(II2cWeatherSensor sensor, uint rate, uint firstRate)
+    {
+        if (rate != firstRate || rate != _configuredI2cFrequencyKHz)
+        {
+            _logger.ZLogInformation(
+                $"Sensor {sensor.Endpoint.StationId} on {sensor.Endpoint.AdapterSerial} responded at {rate} kHz I2C bus speed."
+            );
+        }
+
+        if (rate != _configuredI2cFrequencyKHz)
+        {
+            _logger.ZLogWarning(
+                $"Sensor {sensor.Endpoint.StationId} recovered at fallback I2C speed {rate} kHz; adapter {sensor.Endpoint.AdapterSerial} will keep {rate} kHz active until restart or reconfiguration."
+            );
+        }
+    }
+
+    private void LogI2cOpenFailure(II2cWeatherSensor sensor, uint rate, Exception error) =>
+        _logger.ZLogDebug(
+            $"Sensor {sensor.Endpoint.StationId} did not respond at {rate} kHz I2C bus speed: {error.Message}"
+        );
+
+    private bool TryResetAdapterController(II2cWeatherSensor sensor, out Exception? error)
+    {
+        try
+        {
+            _logger.ZLogWarning(
+                $"Resetting adapter controller {sensor.Endpoint.AdapterSerial} after I2C recovery attempts failed for {sensor.Endpoint.StationId}."
+            );
+            _device.ResetController();
+            error = null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.ZLogWarning($"Adapter controller reset failed for {sensor.Endpoint.AdapterSerial}: {ex.Message}");
+            error = ex;
+            return false;
+        }
+    }
+
+    private static System.IO.IOException CreateI2cRecoveryException(
+        uint[] rates,
+        Exception? error,
+        bool controllerResetAttempted
+    ) =>
+        new(
+            controllerResetAttempted
+                ? $"I2C recovery failed after trying {FormatI2cRates(rates)} kHz, resetting adapter controller, and retrying: {error?.Message ?? "unknown failure"}"
+                : $"I2C recovery failed after trying {FormatI2cRates(rates)} kHz: {error?.Message ?? "unknown failure"}",
+            error
+        );
+
+    private static string FormatI2cRates(uint[] rates) => string.Join(", ", rates);
+
+    private static async ValueTask WaitForI2cBusSettleAsync(CancellationToken cancellationToken) =>
+        await Task.Delay(I2cBusSettleDelay, cancellationToken);
+
+    private static uint[] GetI2cRecoveryRates(uint startingFrequencyKHz)
+    {
+        var rates = new uint[RecoveryI2cFrequencyKHz.Length + 1];
+        int count = 0;
+
+        AddRate(startingFrequencyKHz);
+        for (int i = 0; i < RecoveryI2cFrequencyKHz.Length; i++)
+        {
+            uint recoveryRate = RecoveryI2cFrequencyKHz[i];
+            if (recoveryRate < startingFrequencyKHz)
+            {
+                AddRate(recoveryRate);
+            }
+        }
+
+        Array.Resize(ref rates, count);
+        return rates;
+
+        void AddRate(uint rate)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                if (rates[i] == rate)
+                {
+                    return;
+                }
+            }
+
+            rates[count++] = rate;
+        }
+    }
+
     private async ValueTask PollSensorAsync(int index, CancellationToken cancellationToken)
     {
         var sensor = _sensors[index];
 
-        if (_consecutiveFailures[index] > 0)
+        if (_consecutiveFailures[index] > 0 && !await TryRecoverSensorAsync(index, sensor, cancellationToken))
         {
-            bool isPresent = _sensorFactory.TryDetect(_device, sensor.Endpoint.I2cAddress);
-            if (!isPresent)
-            {
-                _consecutiveFailures[index]++;
-                await _statusStore.UpsertAsync(
-                    new SensorStatus(
-                        sensor.Endpoint.StationId,
-                        sensor.Endpoint.AdapterSerial,
-                        sensor.Endpoint.I2cAddress,
-                        LastSeenUtc: DateTimeOffset.UtcNow,
-                        LastSuccessUtc: null,
-                        LastErrorUtc: DateTimeOffset.UtcNow,
-                        LastError: "Sensor not detected on I2C bus",
-                        ConsecutiveFailures: _consecutiveFailures[index],
-                        State: SensorState.Offline
-                    ),
-                    cancellationToken
-                );
-                return;
-            }
-
-            try
-            {
-                await sensor.ReinitializeAsync(cancellationToken);
-            }
-            catch (Exception reinitEx)
-            {
-                _logger.LogWarning(
-                    "Reinitialization failed for {StationId} on {Serial} after detection: {Message}",
-                    sensor.Endpoint.StationId,
-                    sensor.Endpoint.AdapterSerial,
-                    reinitEx.Message
-                );
-                _consecutiveFailures[index]++;
-                await _statusStore.UpsertAsync(
-                    new SensorStatus(
-                        sensor.Endpoint.StationId,
-                        sensor.Endpoint.AdapterSerial,
-                        sensor.Endpoint.I2cAddress,
-                        LastSeenUtc: DateTimeOffset.UtcNow,
-                        LastSuccessUtc: null,
-                        LastErrorUtc: DateTimeOffset.UtcNow,
-                        LastError: $"Reinitialization failed: {reinitEx.Message}",
-                        ConsecutiveFailures: _consecutiveFailures[index],
-                        State: SensorState.Offline
-                    ),
-                    cancellationToken
-                );
-                return;
-            }
+            return;
         }
 
         var result = await sensor.ReadAsync(cancellationToken);
 
         if (result.IsOk)
         {
-            var raw = result.GetValue();
-            long sampleIndex = ++_sampleIndexes[index];
-            bool isWarmup = sampleIndex <= _warmupSamples;
-            await _pipeline.ProcessAsync(sensor.Endpoint, raw, sampleIndex, isWarmup, cancellationToken);
-            ReadingsCounter.Add(1, new KeyValuePair<string, object?>("station_id", sensor.Endpoint.StationId));
+            await RecordSuccessfulReadAsync(index, sensor, result.GetValue(), cancellationToken);
+        }
+        else
+        {
+            await RecordFailedReadAsync(index, sensor, result.GetError(), cancellationToken);
+        }
+    }
 
-            _consecutiveFailures[index] = 0;
-            await _statusStore.UpsertAsync(
-                new SensorStatus(
-                    sensor.Endpoint.StationId,
-                    sensor.Endpoint.AdapterSerial,
-                    sensor.Endpoint.I2cAddress,
-                    LastSeenUtc: DateTimeOffset.UtcNow,
-                    LastSuccessUtc: DateTimeOffset.UtcNow,
-                    LastErrorUtc: null,
-                    LastError: null,
-                    ConsecutiveFailures: 0,
-                    State: SensorState.Healthy
-                ),
-                cancellationToken
+    private async ValueTask<bool> TryRecoverSensorAsync(
+        int index,
+        II2cWeatherSensor sensor,
+        CancellationToken cancellationToken
+    )
+    {
+        bool isPresent = _sensorFactory.TryDetect(_device, sensor.Endpoint.I2cAddress);
+        bool shouldLogWarning = ShouldLogRecoveryWarning(_consecutiveFailures[index] + 1);
+        if (!isPresent && shouldLogWarning)
+        {
+            _logger.ZLogWarning(
+                $"Sensor {sensor.Endpoint.StationId} on {sensor.Endpoint.AdapterSerial} is still not detected on I2C scan. Attempting BME680 reset and reinitialization anyway."
+            );
+        }
+        else if (!isPresent)
+        {
+            _logger.ZLogDebug(
+                $"Sensor {sensor.Endpoint.StationId} on {sensor.Endpoint.AdapterSerial} is still not detected on I2C scan."
+            );
+        }
+
+        var recovery = await TryOpenSensorWithBusFallbackAsync(
+            sensor,
+            reinitialize: true,
+            resetControllerOnFailure: shouldLogWarning,
+            cancellationToken
+        );
+        if (recovery.Success)
+        {
+            return true;
+        }
+
+        string errorMessage = recovery.Error?.Message ?? "Unknown reinitialization failure.";
+        if (shouldLogWarning)
+        {
+            _logger.ZLogWarning(
+                $"Reinitialization failed for {sensor.Endpoint.StationId} on {sensor.Endpoint.AdapterSerial}: {errorMessage}"
             );
         }
         else
         {
-            var error = result.GetError();
-            if (error.IsTransient)
-            {
-                _logger.LogWarning(
-                    "Sensor {StationId} on {Serial} is not connected or failed to read: {Message}",
-                    sensor.Endpoint.StationId,
-                    sensor.Endpoint.AdapterSerial,
-                    error.Message
-                );
-            }
-            else
-            {
-                _logger.LogError(
-                    "Unexpected error reading sensor {StationId} on {Serial}: {Message}",
-                    sensor.Endpoint.StationId,
-                    sensor.Endpoint.AdapterSerial,
-                    error.Message
-                );
-            }
-
-            ReadFailuresCounter.Add(
-                1,
-                new KeyValuePair<string, object?>("station_id", sensor.Endpoint.StationId),
-                new KeyValuePair<string, object?>("error", error.Message)
+            _logger.ZLogDebug(
+                $"Reinitialization failed for {sensor.Endpoint.StationId} on {sensor.Endpoint.AdapterSerial}: {errorMessage}"
             );
-
-            _consecutiveFailures[index]++;
-            await _statusStore.UpsertAsync(
-                new SensorStatus(
-                    sensor.Endpoint.StationId,
-                    sensor.Endpoint.AdapterSerial,
-                    sensor.Endpoint.I2cAddress,
-                    LastSeenUtc: DateTimeOffset.UtcNow,
-                    LastSuccessUtc: null,
-                    LastErrorUtc: DateTimeOffset.UtcNow,
-                    LastError: error.Message,
-                    ConsecutiveFailures: _consecutiveFailures[index],
-                    State: SensorState.Offline
-                ),
-                cancellationToken
-            );
-
-            try
-            {
-                await sensor.ReinitializeAsync(cancellationToken);
-            }
-            catch (Exception reinitEx)
-            {
-                _logger.LogDebug(
-                    "Reinitialization failed for {StationId} on {Serial}: {Message}",
-                    sensor.Endpoint.StationId,
-                    sensor.Endpoint.AdapterSerial,
-                    reinitEx.Message
-                );
-            }
         }
+
+        _consecutiveFailures[index]++;
+        await UpsertOfflineStatusAsync(
+            sensor,
+            _consecutiveFailures[index],
+            isPresent
+                ? $"Reinitialization failed: {errorMessage}"
+                : $"Sensor not detected on I2C bus; reinitialization failed: {errorMessage}",
+            cancellationToken
+        );
+        return false;
+    }
+
+    private static bool ShouldLogRecoveryWarning(int consecutiveFailureAttempt) =>
+        consecutiveFailureAttempt <= 3 || consecutiveFailureAttempt % 10 == 0;
+
+    private async ValueTask RecordSuccessfulReadAsync(
+        int index,
+        II2cWeatherSensor sensor,
+        RawBme680Reading raw,
+        CancellationToken cancellationToken
+    )
+    {
+        long sampleIndex = ++_sampleIndexes[index];
+        bool isWarmup = sampleIndex <= _warmupSamples;
+        await _pipeline.ProcessAsync(sensor.Endpoint, raw, sampleIndex, isWarmup, cancellationToken);
+        ReadingsCounter.Add(1, new KeyValuePair<string, object?>("station_id", sensor.Endpoint.StationId));
+
+        _consecutiveFailures[index] = 0;
+        await UpsertHealthyStatusAsync(sensor, cancellationToken);
+    }
+
+    private async ValueTask RecordFailedReadAsync(
+        int index,
+        II2cWeatherSensor sensor,
+        SensorReadError error,
+        CancellationToken cancellationToken
+    )
+    {
+        if (error.IsTransient)
+        {
+            _logger.ZLogWarning(
+                $"Sensor {sensor.Endpoint.StationId} on {sensor.Endpoint.AdapterSerial} is not connected or failed to read: {error.Message}"
+            );
+        }
+        else
+        {
+            _logger.ZLogError(
+                $"Unexpected error reading sensor {sensor.Endpoint.StationId} on {sensor.Endpoint.AdapterSerial}: {error.Message}"
+            );
+        }
+
+        ReadFailuresCounter.Add(
+            1,
+            new KeyValuePair<string, object?>("station_id", sensor.Endpoint.StationId),
+            new KeyValuePair<string, object?>("error", error.Message)
+        );
+
+        _consecutiveFailures[index]++;
+        await UpsertOfflineStatusAsync(sensor, _consecutiveFailures[index], error.Message, cancellationToken);
+
+        var recovery = await TryOpenSensorWithBusFallbackAsync(
+            sensor,
+            reinitialize: true,
+            resetControllerOnFailure: ShouldLogRecoveryWarning(_consecutiveFailures[index]),
+            cancellationToken
+        );
+        if (!recovery.Success)
+        {
+            string errorMessage = recovery.Error?.Message ?? "Unknown reinitialization failure.";
+            _logger.ZLogDebug(
+                $"Reinitialization failed for {sensor.Endpoint.StationId} on {sensor.Endpoint.AdapterSerial}: {errorMessage}"
+            );
+        }
+    }
+
+    private ValueTask UpsertHealthyStatusAsync(II2cWeatherSensor sensor, CancellationToken cancellationToken)
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        return _statusStore.UpsertAsync(
+            new SensorStatus(
+                sensor.Endpoint.StationId,
+                sensor.Endpoint.AdapterSerial,
+                sensor.Endpoint.I2cAddress,
+                LastSeenUtc: now,
+                LastSuccessUtc: now,
+                LastErrorUtc: null,
+                LastError: null,
+                ConsecutiveFailures: 0,
+                State: SensorState.Healthy
+            ),
+            cancellationToken
+        );
+    }
+
+    private ValueTask UpsertOfflineStatusAsync(
+        II2cWeatherSensor sensor,
+        int consecutiveFailures,
+        string lastError,
+        CancellationToken cancellationToken
+    )
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        return _statusStore.UpsertAsync(
+            new SensorStatus(
+                sensor.Endpoint.StationId,
+                sensor.Endpoint.AdapterSerial,
+                sensor.Endpoint.I2cAddress,
+                LastSeenUtc: now,
+                LastSuccessUtc: null,
+                LastErrorUtc: now,
+                LastError: lastError,
+                ConsecutiveFailures: consecutiveFailures,
+                State: SensorState.Offline
+            ),
+            cancellationToken
+        );
     }
 
     private II2cWeatherSensor[] CreateSensors(IAdapterDevice device, AdapterOptions options)
@@ -392,6 +642,7 @@ public sealed class AdapterWorker : IAdapterWorker
             var endpoint = new SensorEndpoint(
                 config.StationId,
                 config.Location,
+                config.ElevationM,
                 options.Serial,
                 options.Name,
                 address,
@@ -404,10 +655,33 @@ public sealed class AdapterWorker : IAdapterWorker
 
     public async ValueTask DisposeAsync()
     {
+        List<Exception>? exceptions = null;
         for (int i = 0; i < _sensors.Length; i++)
         {
-            await _sensors[i].DisposeAsync();
+            try
+            {
+                await _sensors[i].DisposeAsync();
+            }
+            catch (Exception ex)
+            {
+                exceptions ??= [];
+                exceptions.Add(ex);
+            }
         }
-        _device.Dispose();
+
+        try
+        {
+            _device.Dispose();
+        }
+        catch (Exception ex)
+        {
+            exceptions ??= [];
+            exceptions.Add(ex);
+        }
+
+        if (exceptions is not null)
+        {
+            throw new AggregateException("One or more adapter worker resources failed to dispose.", exceptions);
+        }
     }
 }

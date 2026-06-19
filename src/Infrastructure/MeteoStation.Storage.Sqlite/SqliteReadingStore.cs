@@ -26,16 +26,18 @@ public sealed class SqliteReadingStore : IReadingStore
 
     public ValueTask AppendAsync(ProcessedWeatherReading reading, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         using var connection = _factory.Create();
         connection.OpenAndConfigure();
         using var command = connection.CreateCommand(
             """
 INSERT INTO weather_readings
-(station_id, location, adapter_serial, adapter_name, sensor_kind, i2c_address, observed_at_utc, sample_index,
+(station_id, location, elevation_m, adapter_serial, adapter_name, sensor_kind, i2c_address, observed_at_utc, sample_index,
  temperature_c, humidity_percent, pressure_hpa, gas_resistance_ohms, dew_point_c, absolute_humidity_g_m3,
  gas_score_percent, pressure_trend_hpa_1h, read_duration_ms, fields, is_warmup, quality)
 VALUES
-($station_id, $location, $adapter_serial, $adapter_name, $sensor_kind, $i2c_address, $observed_at_utc, $sample_index,
+($station_id, $location, $elevation_m, $adapter_serial, $adapter_name, $sensor_kind, $i2c_address, $observed_at_utc, $sample_index,
  $temperature_c, $humidity_percent, $pressure_hpa, $gas_resistance_ohms, $dew_point_c, $absolute_humidity_g_m3,
  $gas_score_percent, $pressure_trend_hpa_1h, $read_duration_ms, $fields, $is_warmup, $quality);
 """
@@ -47,11 +49,13 @@ VALUES
 
     public ValueTask<ProcessedWeatherReading[]> GetLatestForAllStationsAsync(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         using var connection = _factory.Create();
         connection.OpenAndConfigure();
         using var command = connection.CreateCommand(
             """
-SELECT wr.station_id, wr.location, wr.adapter_serial, wr.adapter_name, wr.i2c_address, wr.observed_at_utc, wr.sample_index, wr.temperature_c, wr.humidity_percent, wr.pressure_hpa, wr.gas_resistance_ohms, wr.dew_point_c, wr.absolute_humidity_g_m3, wr.gas_score_percent, wr.pressure_trend_hpa_1h, wr.fields, wr.quality, wr.is_warmup, wr.read_duration_ms
+SELECT wr.station_id, wr.location, wr.elevation_m, wr.adapter_serial, wr.adapter_name, wr.i2c_address, wr.observed_at_utc, wr.sample_index, wr.temperature_c, wr.humidity_percent, wr.pressure_hpa, wr.gas_resistance_ohms, wr.dew_point_c, wr.absolute_humidity_g_m3, wr.gas_score_percent, wr.pressure_trend_hpa_1h, wr.fields, wr.quality, wr.is_warmup, wr.read_duration_ms
 FROM weather_readings wr
 JOIN (
     SELECT station_id, MAX(observed_at_utc) AS observed_at_utc
@@ -66,11 +70,13 @@ ORDER BY wr.station_id;
 
     public ValueTask<ProcessedWeatherReading?> GetLatestAsync(string stationId, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         using var connection = _factory.Create();
         connection.OpenAndConfigure();
         using var command = connection.CreateCommand(
             """
-SELECT station_id, location, adapter_serial, adapter_name, i2c_address, observed_at_utc, sample_index, temperature_c, humidity_percent, pressure_hpa, gas_resistance_ohms, dew_point_c, absolute_humidity_g_m3, gas_score_percent, pressure_trend_hpa_1h, fields, quality, is_warmup, read_duration_ms
+SELECT station_id, location, elevation_m, adapter_serial, adapter_name, i2c_address, observed_at_utc, sample_index, temperature_c, humidity_percent, pressure_hpa, gas_resistance_ohms, dew_point_c, absolute_humidity_g_m3, gas_score_percent, pressure_trend_hpa_1h, fields, quality, is_warmup, read_duration_ms
 FROM weather_readings
 WHERE station_id = $station_id
 ORDER BY observed_at_utc DESC
@@ -94,19 +100,21 @@ LIMIT 1;
         CancellationToken cancellationToken
     )
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         using var connection = _factory.Create();
         connection.OpenAndConfigure();
         using var command = connection.CreateCommand(
             stationId is null
                 ? """
-SELECT station_id, location, adapter_serial, adapter_name, i2c_address, observed_at_utc, sample_index, temperature_c, humidity_percent, pressure_hpa, gas_resistance_ohms, dew_point_c, absolute_humidity_g_m3, gas_score_percent, pressure_trend_hpa_1h, fields, quality, is_warmup, read_duration_ms
+SELECT station_id, location, elevation_m, adapter_serial, adapter_name, i2c_address, observed_at_utc, sample_index, temperature_c, humidity_percent, pressure_hpa, gas_resistance_ohms, dew_point_c, absolute_humidity_g_m3, gas_score_percent, pressure_trend_hpa_1h, fields, quality, is_warmup, read_duration_ms
 FROM weather_readings
 WHERE observed_at_utc >= $from AND observed_at_utc <= $to
 ORDER BY observed_at_utc DESC
 LIMIT $limit;
 """
                 : """
-SELECT station_id, location, adapter_serial, adapter_name, i2c_address, observed_at_utc, sample_index, temperature_c, humidity_percent, pressure_hpa, gas_resistance_ohms, dew_point_c, absolute_humidity_g_m3, gas_score_percent, pressure_trend_hpa_1h, fields, quality, is_warmup, read_duration_ms
+SELECT station_id, location, elevation_m, adapter_serial, adapter_name, i2c_address, observed_at_utc, sample_index, temperature_c, humidity_percent, pressure_hpa, gas_resistance_ohms, dew_point_c, absolute_humidity_g_m3, gas_score_percent, pressure_trend_hpa_1h, fields, quality, is_warmup, read_duration_ms
 FROM weather_readings
 WHERE station_id = $station_id AND observed_at_utc >= $from AND observed_at_utc <= $to
 ORDER BY observed_at_utc DESC
@@ -130,6 +138,8 @@ LIMIT $limit;
         CancellationToken cancellationToken
     )
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         DateTimeOffset fromUtc = targetTime - maxDifference;
         DateTimeOffset toUtc = targetTime + maxDifference;
 
@@ -167,6 +177,10 @@ LIMIT 1;
         var parameters = command.Parameters;
         parameters.Add("$station_id", reading.Endpoint.StationId);
         parameters.Add("$location", reading.Endpoint.Location);
+        if (reading.Endpoint.ElevationM is not null)
+        {
+            parameters.Add("$elevation_m", reading.Endpoint.ElevationM.Value);
+        }
         parameters.Add("$adapter_serial", reading.Endpoint.AdapterSerial);
         parameters.Add("$adapter_name", reading.Endpoint.AdapterName);
         parameters.Add("$sensor_kind", reading.Endpoint.Kind.ToCachedString());
@@ -196,6 +210,7 @@ LIMIT 1;
     private ProcessedWeatherReading[] ReadAll(SqliteCommand command, int capacity, CancellationToken cancellationToken)
     {
         List<ProcessedWeatherReading> rows = capacity > 0 ? new(capacity) : [];
+        cancellationToken.ThrowIfCancellationRequested();
         using var reader = command.ExecuteReader();
 
         while (reader.Read())
@@ -212,28 +227,29 @@ LIMIT 1;
         var endpoint = new SensorEndpoint(
             r.GetPooledString(0, _pool),
             r.GetPooledString(1, _pool),
-            r.GetPooledString(2, _pool),
+            r.GetColumnType(2) == SqliteType.Null ? null : r.GetDouble(2),
             r.GetPooledString(3, _pool),
-            (byte)r.GetInt(4),
+            r.GetPooledString(4, _pool),
+            (byte)r.GetInt(5),
             SensorKind.Bme680
         );
 
         return new ProcessedWeatherReading(
             endpoint,
-            r.GetDateTimeOffset(5),
-            r.GetInt64(6),
-            r.GetDouble(7),
+            r.GetDateTimeOffset(6),
+            r.GetInt64(7),
             r.GetDouble(8),
             r.GetDouble(9),
             r.GetDouble(10),
             r.GetDouble(11),
             r.GetDouble(12),
             r.GetDouble(13),
-            r.GetColumnType(14) == SqliteType.Null ? null : r.GetDouble(14),
-            (ReadingFieldFlags)r.GetInt(15),
-            EnumStringCache.ParseReadingQuality(r.GetPooledString(16, _pool)),
-            r.GetInt(17) != 0,
-            r.GetDouble(18)
+            r.GetDouble(14),
+            r.GetColumnType(15) == SqliteType.Null ? null : r.GetDouble(15),
+            (ReadingFieldFlags)r.GetInt(16),
+            EnumStringCache.ParseReadingQuality(r.GetPooledString(17, _pool)),
+            r.GetInt(18) != 0,
+            r.GetDouble(19)
         );
     }
 }

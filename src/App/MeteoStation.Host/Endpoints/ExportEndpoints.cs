@@ -19,11 +19,20 @@ public static class ExportEndpoints
                 {
                     var adapter = options.Adapters[i];
                     bool isConnected = fleet.IsAdapterActive(adapter.Serial);
+                    var reconnectStatus = fleet.GetAdapterReconnectStatus(adapter.Serial);
+                    var runtimeStatus = fleet.GetAdapterRuntimeStatus(adapter.Serial);
                     statusViews[i] = new AdapterStatusView(
                         adapter.Name,
                         adapter.Serial,
                         isConnected,
-                        adapter.Sensors.Length
+                        adapter.Sensors.Length,
+                        adapter.I2cFrequencyKHz,
+                        runtimeStatus.ActiveI2cFrequencyKHz,
+                        reconnectStatus.State,
+                        ReconnectLabel(reconnectStatus.State),
+                        reconnectStatus.RequestedAtUtc,
+                        reconnectStatus.CompletedAtUtc,
+                        reconnectStatus.Message
                     );
                 }
                 return Results.Ok(statusViews);
@@ -74,4 +83,13 @@ public static class ExportEndpoints
 
         return endpoints;
     }
+
+    private static string ReconnectLabel(string state) =>
+        state switch
+        {
+            "pending" => "reconnecting",
+            "succeeded" => "reconnected",
+            "failed" => "reconnect failed",
+            _ => string.Empty,
+        };
 }

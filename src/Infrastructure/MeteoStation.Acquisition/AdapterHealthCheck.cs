@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MeteoStation.Configuration;
@@ -9,37 +8,33 @@ using Microsoft.Extensions.Options;
 
 namespace MeteoStation.Acquisition;
 
-public sealed class AdapterHealthCheck : IHealthCheck
+public sealed class AdapterHealthCheck(AdapterFleetService fleet, IOptions<MeteoStationOptions> options) : IHealthCheck
 {
-    private readonly AdapterFleetService _fleet;
-    private readonly MeteoStationOptions _options;
-
-    public AdapterHealthCheck(AdapterFleetService fleet, IOptions<MeteoStationOptions> options)
-    {
-        _fleet = fleet;
-        _options = options.Value;
-    }
+    private readonly AdapterFleetService _fleet = fleet;
+    private readonly MeteoStationOptions _options = options.Value;
 
     public Task<HealthCheckResult> CheckHealthAsync(
         HealthCheckContext context,
         CancellationToken cancellationToken = default
     )
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         try
         {
-            var activeSerials = _fleet.GetActiveAdapterSerials();
             var configuredAdapters = _options.Adapters;
 
-            var missingAdapters = new List<string>();
+            List<string>? missingAdapters = null;
             foreach (var adapter in configuredAdapters)
             {
-                if (!activeSerials.Contains(adapter.Serial, StringComparer.OrdinalIgnoreCase))
+                if (!_fleet.IsAdapterActive(adapter.Serial))
                 {
+                    missingAdapters ??= [];
                     missingAdapters.Add(adapter.Name);
                 }
             }
 
-            if (missingAdapters.Count > 0)
+            if (missingAdapters is { Count: > 0 })
             {
                 return Task.FromResult(
                     HealthCheckResult.Degraded($"Configured adapters are missing: {string.Join(", ", missingAdapters)}")

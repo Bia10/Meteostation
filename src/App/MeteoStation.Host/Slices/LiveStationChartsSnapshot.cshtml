@@ -1,0 +1,21 @@
+@inherits RazorSlice<LiveStationChartsView>
+
+<section class="station-chart-grid live-snapshot" aria-label="Live charts for @Model.StationId">
+@if (Model.Charts.Length == 0)
+{
+    <p class="empty-state">No charts are available.</p>
+}
+else
+{
+    for (int chartIndex = 0; chartIndex < Model.Charts.Length; chartIndex++)
+    {
+        var chart = Model.Charts[chartIndex];
+        <figure class="station-chart-card chart-tone-@chart.Tone">
+            <figcaption>
+                <span>@chart.Title</span>
+            </figcaption>
+            @{ WriteLiteral(chart.Svg); }
+        </figure>
+    }
+}
+</section>

@@ -20,6 +20,8 @@ public sealed class StorageHealthCheck : IHealthCheck
         CancellationToken cancellationToken = default
     )
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         try
         {
             using var connection = _factory.Create();
@@ -32,6 +34,10 @@ public sealed class StorageHealthCheck : IHealthCheck
                 return Task.FromResult(HealthCheckResult.Healthy("Database is connected."));
             }
             return Task.FromResult(HealthCheckResult.Unhealthy("Database connection check returned no rows."));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {

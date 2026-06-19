@@ -1,36 +1,58 @@
 using System.Buffers;
-using System.Collections.Frozen;
 using MeteoStation.Abstractions.Hardware;
 using MeteoStation.Abstractions.Storage;
 using MeteoStation.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using ZLogger;
 
 namespace MeteoStation.Acquisition;
 
+public readonly record struct AdapterReconnectStatus(
+    string State,
+    DateTimeOffset? RequestedAtUtc,
+    DateTimeOffset? CompletedAtUtc,
+    string? Message
+)
+{
+    public static AdapterReconnectStatus Idle => new("idle", null, null, null);
+
+    public bool IsPending => State == "pending";
+}
+
+public readonly record struct AdapterRuntimeStatus(uint? ActiveI2cFrequencyKHz);
+
 public sealed class AdapterFleetService : BackgroundService
 {
-    private readonly MeteoStationOptions _options;
+    private readonly MeteoStationOptions _startupOptions;
+    private readonly IMeteoStationSettings _settings;
     private readonly IReadingStore _readingStore;
     private readonly IAdapterHardwareProvider _hardwareProvider;
     private readonly IAdapterWorkerFactory _workerFactory;
     private readonly ILogger<AdapterFleetService> _logger;
 
-    private readonly Dictionary<string, (Task Task, CancellationTokenSource Cts)> _activeWorkers = new(
+    private readonly Dictionary<
+        string,
+        (IAdapterWorker Worker, Task Task, CancellationTokenSource Cts)
+    > _activeWorkers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, AdapterReconnectStatus> _reconnectStatuses = new(
         StringComparer.OrdinalIgnoreCase
     );
     private readonly System.Threading.Lock _lock = new();
+    private readonly SemaphoreSlim _reconnectSignal = new(0, 1);
 
     public AdapterFleetService(
         IOptions<MeteoStationOptions> options,
+        IMeteoStationSettings settings,
         IReadingStore readingStore,
         IAdapterHardwareProvider hardwareProvider,
         IAdapterWorkerFactory workerFactory,
         ILogger<AdapterFleetService> logger
     )
     {
-        _options = options.Value;
+        _startupOptions = options.Value;
+        _settings = settings;
         _readingStore = readingStore;
         _hardwareProvider = hardwareProvider;
         _workerFactory = workerFactory;
@@ -53,17 +75,63 @@ public sealed class AdapterFleetService : BackgroundService
         }
     }
 
+    public AdapterReconnectStatus GetAdapterReconnectStatus(string serial)
+    {
+        lock (_lock)
+        {
+            return _reconnectStatuses.TryGetValue(serial, out var status) ? status : AdapterReconnectStatus.Idle;
+        }
+    }
+
+    public AdapterRuntimeStatus GetAdapterRuntimeStatus(string serial)
+    {
+        lock (_lock)
+        {
+            return _activeWorkers.TryGetValue(serial, out var worker) && !worker.Task.IsCompleted
+                ? new AdapterRuntimeStatus(worker.Worker.ActiveI2cFrequencyKHz)
+                : default;
+        }
+    }
+
+    public bool RequestAdapterReconnect(string serial)
+    {
+        if (string.IsNullOrWhiteSpace(serial))
+        {
+            return false;
+        }
+
+        (IAdapterWorker Worker, Task Task, CancellationTokenSource Cts) activeWorker;
+        bool hasActiveWorker;
+        lock (_lock)
+        {
+            hasActiveWorker = _activeWorkers.TryGetValue(serial, out activeWorker);
+            _reconnectStatuses[serial] = new AdapterReconnectStatus(
+                "pending",
+                DateTimeOffset.UtcNow,
+                null,
+                hasActiveWorker ? "Stopping adapter worker before restart." : "Waiting for adapter worker start."
+            );
+        }
+
+        _logger.ZLogInformation($"Manual reconnect requested for adapter {serial}");
+        if (hasActiveWorker)
+        {
+            activeWorker.Cts.Cancel();
+            _ = WakeWhenWorkerStopsAsync(activeWorker.Task);
+        }
+
+        WakeReconciliationLoop();
+        return true;
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await _readingStore.InitializeAsync(stoppingToken);
+        await _settings.InitializeAsync(stoppingToken);
 
-        string[] errors = OptionsValidation.Validate(_options);
-        if (errors.Length != 0)
+        var effectiveOptions = _settings.Current.ApplyTo(_startupOptions);
+        if (!LogConfigurationErrors(effectiveOptions))
         {
-            foreach (string error in errors)
-            {
-                _logger.LogError("Configuration error: {Error}", error);
-            }
             return;
         }
 
@@ -71,137 +139,318 @@ public sealed class AdapterFleetService : BackgroundService
         {
             while (!stoppingToken.IsCancellationRequested)
             {
+                effectiveOptions = _settings.Current.ApplyTo(_startupOptions);
                 var devices = _hardwareProvider.GetConnectedAdapters();
 
-                // Rent a key array from ArrayPool to avoid List<string> heap allocations
-                int workerCount;
-                lock (_lock)
-                {
-                    workerCount = _activeWorkers.Count;
-                }
+                StopInactiveWorkers(devices);
+                await StartConfiguredWorkersAsync(effectiveOptions, devices, stoppingToken);
 
-                string[] rentedSerials = ArrayPool<string>.Shared.Rent(workerCount);
-                int activeCount = 0;
-                lock (_lock)
-                {
-                    foreach (var key in _activeWorkers.Keys)
-                    {
-                        rentedSerials[activeCount++] = key;
-                    }
-                }
-
-                try
-                {
-                    for (int i = 0; i < activeCount; i++)
-                    {
-                        string serial = rentedSerials[i];
-                        (Task Task, CancellationTokenSource Cts) activeWorker;
-                        lock (_lock)
-                        {
-                            if (!_activeWorkers.TryGetValue(serial, out var entry))
-                            {
-                                continue;
-                            }
-                            activeWorker = entry;
-                        }
-
-                        var (task, cts) = activeWorker;
-                        if (task.IsCompleted)
-                        {
-                            cts.Dispose();
-                            lock (_lock)
-                            {
-                                _activeWorkers.Remove(serial);
-                            }
-                            continue;
-                        }
-
-                        bool isStillConnected = IsDeviceConnected(devices, serial);
-                        if (!isStillConnected)
-                        {
-                            _logger.LogWarning("Adapter {Serial} was unplugged. Stopping worker.", serial);
-                            cts.Cancel();
-                        }
-                    }
-                }
-                finally
-                {
-                    ArrayPool<string>.Shared.Return(rentedSerials, clearArray: true);
-                }
-
-                foreach (var adapterOptions in _options.Adapters)
-                {
-                    bool containsKey;
-                    lock (_lock)
-                    {
-                        containsKey = _activeWorkers.ContainsKey(adapterOptions.Serial);
-                    }
-
-                    if (containsKey)
-                    {
-                        continue;
-                    }
-
-                    if (!IsDeviceConnected(devices, adapterOptions.Serial))
-                    {
-                        _logger.LogWarning("Configured adapter {Serial} was not found", adapterOptions.Serial);
-                        continue;
-                    }
-
-                    IAdapterDevice adapterDevice;
-                    try
-                    {
-                        adapterDevice = _hardwareProvider.OpenAdapter(adapterOptions.Serial);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "Failed to open adapter {Serial}", adapterOptions.Serial);
-                        continue;
-                    }
-
-                    var worker = _workerFactory.Create(adapterOptions, adapterDevice);
-
-                    var workerCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                    lock (_lock)
-                    {
-                        _activeWorkers[adapterOptions.Serial] = (
-                            RunWorkerAsync(worker, adapterOptions.Serial, workerCts.Token),
-                            workerCts
-                        );
-                    }
-                }
-
-                await Task.Delay(TimeSpan.FromSeconds(_options.Acquisition.AdapterRetrySeconds), stoppingToken);
+                await _reconnectSignal.WaitAsync(
+                    TimeSpan.FromSeconds(effectiveOptions.Acquisition.AdapterRetrySeconds),
+                    stoppingToken
+                );
             }
         }
         finally
         {
-            List<Task> remainingTasks;
-            lock (_lock)
+            await StopActiveWorkersAsync();
+        }
+    }
+
+    private bool LogConfigurationErrors(MeteoStationOptions options)
+    {
+        string[] errors = OptionsValidation.Validate(options);
+        if (errors.Length == 0)
+        {
+            return true;
+        }
+
+        foreach (string error in errors)
+        {
+            _logger.ZLogError($"Configuration error: {error}");
+        }
+
+        return false;
+    }
+
+    private void StopInactiveWorkers(IReadOnlyList<AdapterIdentity> devices)
+    {
+        string[] rentedSerials = RentActiveWorkerSerials(out int activeCount);
+        try
+        {
+            for (int i = 0; i < activeCount; i++)
             {
-                remainingTasks = _activeWorkers.Values.Select(v => v.Task).ToList();
+                ReconcileActiveWorker(rentedSerials[i], devices);
+            }
+        }
+        finally
+        {
+            ArrayPool<string>.Shared.Return(rentedSerials, clearArray: true);
+        }
+    }
+
+    private string[] RentActiveWorkerSerials(out int activeCount)
+    {
+        int workerCount;
+        lock (_lock)
+        {
+            workerCount = _activeWorkers.Count;
+        }
+
+        string[] rentedSerials = ArrayPool<string>.Shared.Rent(workerCount);
+        activeCount = 0;
+        lock (_lock)
+        {
+            foreach (string key in _activeWorkers.Keys)
+            {
+                rentedSerials[activeCount++] = key;
+            }
+        }
+
+        return rentedSerials;
+    }
+
+    private void ReconcileActiveWorker(string serial, IReadOnlyList<AdapterIdentity> devices)
+    {
+        (IAdapterWorker Worker, Task Task, CancellationTokenSource Cts) activeWorker;
+        lock (_lock)
+        {
+            if (!_activeWorkers.TryGetValue(serial, out activeWorker))
+            {
+                return;
+            }
+        }
+
+        var (_, task, cts) = activeWorker;
+        if (task.IsCompleted)
+        {
+            if (RemoveActiveWorker(serial))
+            {
+                cts.Dispose();
             }
 
-            if (remainingTasks.Count > 0)
+            return;
+        }
+
+        if (!IsDeviceConnected(devices, serial))
+        {
+            _logger.ZLogWarning($"Adapter {serial} was unplugged. Stopping worker.");
+            cts.Cancel();
+        }
+    }
+
+    private bool RemoveActiveWorker(string serial)
+    {
+        lock (_lock)
+        {
+            return _activeWorkers.Remove(serial);
+        }
+    }
+
+    private async Task StartConfiguredWorkersAsync(
+        MeteoStationOptions effectiveOptions,
+        IReadOnlyList<AdapterIdentity> devices,
+        CancellationToken stoppingToken
+    )
+    {
+        foreach (var adapterOptions in effectiveOptions.Adapters)
+        {
+            if (IsAdapterActive(adapterOptions.Serial))
             {
-                try
-                {
-                    await Task.WhenAll(remainingTasks);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    _logger.LogError(ex, "Error while waiting for remaining adapter workers during shutdown");
-                }
+                continue;
             }
 
-            lock (_lock)
+            if (!IsDeviceConnected(devices, adapterOptions.Serial))
             {
-                foreach (var (_, cts) in _activeWorkers.Values)
-                {
-                    cts.Dispose();
-                }
-                _activeWorkers.Clear();
+                _logger.ZLogWarning($"Configured adapter {adapterOptions.Serial} was not found");
+                MarkReconnectFailedIfPending(adapterOptions.Serial, "Adapter is not connected.");
+                continue;
             }
+
+            await TryStartWorkerAsync(adapterOptions, stoppingToken);
+        }
+    }
+
+    private async Task TryStartWorkerAsync(AdapterOptions adapterOptions, CancellationToken stoppingToken)
+    {
+        IAdapterDevice? adapterDevice = null;
+        IAdapterWorker? worker = null;
+        CancellationTokenSource? workerCts = null;
+        try
+        {
+            adapterDevice = _hardwareProvider.OpenAdapter(adapterOptions.Serial);
+            worker = _workerFactory.Create(adapterOptions, adapterDevice);
+            adapterDevice = null;
+
+            workerCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            Task workerTask = RunWorkerAsync(worker, adapterOptions.Serial, workerCts.Token);
+            AddActiveWorker(adapterOptions.Serial, worker, workerTask, workerCts);
+            worker = null;
+            MarkReconnectWorkerStartedIfPending(
+                adapterOptions.Serial,
+                "Adapter worker is running; waiting for configured sensor recovery."
+            );
+            workerCts = null;
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            workerCts?.Dispose();
+            await DisposeWorkerAfterStartupFailureAsync(worker, adapterOptions.Serial);
+            DisposeAdapterDeviceAfterStartupFailure(adapterDevice, adapterOptions.Serial);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.ZLogError(ex, $"Failed to start adapter worker for serial {adapterOptions.Serial}");
+            MarkReconnectFailedIfPending(adapterOptions.Serial, ex.Message);
+            workerCts?.Dispose();
+            await DisposeWorkerAfterStartupFailureAsync(worker, adapterOptions.Serial);
+            DisposeAdapterDeviceAfterStartupFailure(adapterDevice, adapterOptions.Serial);
+        }
+    }
+
+    private void AddActiveWorker(
+        string serial,
+        IAdapterWorker worker,
+        Task workerTask,
+        CancellationTokenSource workerCts
+    )
+    {
+        lock (_lock)
+        {
+            _activeWorkers[serial] = (worker, workerTask, workerCts);
+        }
+    }
+
+    private void MarkReconnectWorkerStartedIfPending(string serial, string message)
+    {
+        lock (_lock)
+        {
+            if (!_reconnectStatuses.TryGetValue(serial, out var current) || !current.IsPending)
+            {
+                return;
+            }
+
+            _reconnectStatuses[serial] = current with { Message = message };
+        }
+    }
+
+    private void MarkReconnectFailedIfPending(string serial, string message)
+    {
+        lock (_lock)
+        {
+            if (!_reconnectStatuses.TryGetValue(serial, out var current) || !current.IsPending)
+            {
+                return;
+            }
+
+            _reconnectStatuses[serial] = current with
+            {
+                State = "failed",
+                CompletedAtUtc = DateTimeOffset.UtcNow,
+                Message = message,
+            };
+        }
+    }
+
+    private async ValueTask DisposeWorkerAfterStartupFailureAsync(IAdapterWorker? worker, string serial)
+    {
+        if (worker is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await worker.DisposeAsync();
+        }
+        catch (Exception disposeEx)
+        {
+            _logger.ZLogError(disposeEx, $"Failed to dispose adapter worker for serial {serial} after startup failure");
+        }
+    }
+
+    private void DisposeAdapterDeviceAfterStartupFailure(IAdapterDevice? adapterDevice, string serial)
+    {
+        try
+        {
+            adapterDevice?.Dispose();
+        }
+        catch (Exception disposeEx)
+        {
+            _logger.ZLogError(disposeEx, $"Failed to dispose adapter device for serial {serial} after startup failure");
+        }
+    }
+
+    private async Task StopActiveWorkersAsync()
+    {
+        List<(IAdapterWorker Worker, Task Task, CancellationTokenSource Cts)> remainingWorkers =
+            SnapshotActiveWorkers();
+
+        try
+        {
+            CancelWorkers(remainingWorkers);
+            if (remainingWorkers.Count > 0)
+            {
+                await WaitForWorkersAsync(remainingWorkers);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            _logger.ZLogError(ex, $"Error while waiting for remaining adapter workers during shutdown");
+        }
+        finally
+        {
+            DisposeAndClearActiveWorkers();
+        }
+    }
+
+    private List<(IAdapterWorker Worker, Task Task, CancellationTokenSource Cts)> SnapshotActiveWorkers()
+    {
+        lock (_lock)
+        {
+            return [.. _activeWorkers.Values];
+        }
+    }
+
+    private void CancelWorkers(List<(IAdapterWorker Worker, Task Task, CancellationTokenSource Cts)> workers)
+    {
+        foreach (var (_, _, cts) in workers)
+        {
+            try
+            {
+                cts.Cancel();
+            }
+            catch (Exception ex)
+            {
+                _logger.ZLogError(ex, $"Error while canceling adapter worker during shutdown");
+            }
+        }
+    }
+
+    private static Task WaitForWorkersAsync(
+        List<(IAdapterWorker Worker, Task Task, CancellationTokenSource Cts)> workers
+    )
+    {
+        var workerTasks = new Task[workers.Count];
+        for (int i = 0; i < workers.Count; i++)
+        {
+            workerTasks[i] = workers[i].Task;
+        }
+
+        return Task.WhenAll(workerTasks);
+    }
+
+    private void DisposeAndClearActiveWorkers()
+    {
+        lock (_lock)
+        {
+            foreach (var (_, _, cts) in _activeWorkers.Values)
+            {
+                cts.Dispose();
+            }
+            _activeWorkers.Clear();
         }
     }
 
@@ -216,8 +465,28 @@ public sealed class AdapterFleetService : BackgroundService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogError(ex, "Adapter worker for serial {Serial} failed", serial);
+            _logger.ZLogError(ex, $"Adapter worker for serial {serial} failed");
         }
+    }
+
+    private async Task WakeWhenWorkerStopsAsync(Task workerTask)
+    {
+        try
+        {
+            await workerTask.ConfigureAwait(false);
+        }
+        catch { }
+
+        WakeReconciliationLoop();
+    }
+
+    private void WakeReconciliationLoop()
+    {
+        try
+        {
+            _reconnectSignal.Release();
+        }
+        catch (SemaphoreFullException) { }
     }
 
     private static bool IsDeviceConnected(

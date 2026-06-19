@@ -1,18 +1,30 @@
 @inherits RazorSlice<AlertView[]>
 
-<table>
-<thead><tr><th>Time</th><th>Station</th><th>Severity</th><th>Rule</th><th>Message</th></tr></thead>
+<div class="table-scroll">
+<table class="data-table alert-table">
+<caption class="visually-hidden">Recent alerts</caption>
+<thead><tr><th scope="col">Time</th><th scope="col">Station</th><th scope="col">Severity</th><th scope="col">Rule</th><th scope="col">Message</th></tr></thead>
 <tbody>
-@for (int i = 0; i < Model.Length; i++)
+@if (Model.Length == 0)
 {
-    var alert = Model[i];
     <tr>
-        <td>@alert.ObservedAtUtc.ToString("u", CultureInfo.InvariantCulture)</td>
-        <td>@alert.StationId</td>
-        <td>@alert.Severity</td>
-        <td>@alert.RuleName</td>
-        <td>@alert.Message</td>
+        <td colspan="5">No alerts match the selected filters.</td>
     </tr>
+}
+else
+{
+    for (int i = 0; i < Model.Length; i++)
+    {
+        var alert = Model[i];
+        <tr class="alert-row alert-@alert.Severity.ToString().ToLowerInvariant()">
+            <th class="cell-time" scope="row"><time>@alert.ObservedAtUtc.ToString("u", CultureInfo.InvariantCulture)</time></th>
+            <td><a href="/stations/@Uri.EscapeDataString(alert.StationId)">@alert.StationId</a></td>
+            <td class="cell-status"><span class="severity-badge severity-@alert.Severity.ToString().ToLowerInvariant()">@alert.Severity</span></td>
+            <td>@alert.RuleName</td>
+            <td>@alert.Message</td>
+        </tr>
+    }
 }
 </tbody>
 </table>
+</div>

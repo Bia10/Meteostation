@@ -5,56 +5,31 @@ using CsSqlite;
 
 namespace MeteoStation.Storage.Sqlite;
 
-public sealed class SqliteSchemaInitializer
+public sealed class SqliteSchemaInitializer(SqliteConnectionFactory factory)
 {
-    private readonly SqliteConnectionFactory _factory;
-
-    public SqliteSchemaInitializer(SqliteConnectionFactory factory) => _factory = factory;
-
     public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
-        using var connection = _factory.Create();
+        using var connection = factory.Create();
         connection.OpenAndConfigure();
 
-        bool hasGasScoreColumn = false;
-        using (var checkCommand = connection.CreateCommand("PRAGMA table_info(weather_readings);"))
+        using (var journalCmd = connection.CreateCommand("PRAGMA journal_mode=WAL;"))
         {
-            using var reader = checkCommand.ExecuteReader();
-            while (reader.Read())
-            {
-                string columnName = reader.GetString(1);
-                if (columnName.Equals("gas_score_percent", StringComparison.OrdinalIgnoreCase))
-                {
-                    hasGasScoreColumn = true;
-                    break;
-                }
-            }
+            journalCmd.ExecuteNonQuery();
         }
 
-        if (!hasGasScoreColumn)
+        var columnState = GetWeatherReadingsColumnState(connection);
+        if (WeatherReadingsTableExists(connection))
         {
-            bool tableExists = false;
-            using (
-                var checkTableCmd = connection.CreateCommand(
-                    "SELECT name FROM sqlite_master WHERE type='table' AND name='weather_readings';"
-                )
-            )
-            {
-                using var reader = checkTableCmd.ExecuteReader();
-                tableExists = reader.Read();
-            }
-
-            if (tableExists)
-            {
-                using (
-                    var alterCommand = connection.CreateCommand(
-                        "ALTER TABLE weather_readings ADD COLUMN gas_score_percent REAL NOT NULL DEFAULT 0.0;"
-                    )
-                )
-                {
-                    alterCommand.ExecuteNonQuery();
-                }
-            }
+            AddColumnIfMissing(
+                connection,
+                columnState.HasGasScoreColumn,
+                "ALTER TABLE weather_readings ADD COLUMN gas_score_percent REAL NOT NULL DEFAULT 0.0;"
+            );
+            AddColumnIfMissing(
+                connection,
+                columnState.HasElevationColumn,
+                "ALTER TABLE weather_readings ADD COLUMN elevation_m REAL NULL;"
+            );
         }
 
         var statements = Schema.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -70,11 +45,56 @@ public sealed class SqliteSchemaInitializer
         return ValueTask.CompletedTask;
     }
 
+    private static (bool HasGasScoreColumn, bool HasElevationColumn) GetWeatherReadingsColumnState(
+        SqliteConnection connection
+    )
+    {
+        bool hasGasScoreColumn = false;
+        bool hasElevationColumn = false;
+        using var checkCommand = connection.CreateCommand("PRAGMA table_info(weather_readings);");
+        using var reader = checkCommand.ExecuteReader();
+        while (reader.Read())
+        {
+            string columnName = reader.GetString(1);
+            if (columnName.Equals("gas_score_percent", StringComparison.OrdinalIgnoreCase))
+            {
+                hasGasScoreColumn = true;
+            }
+            else if (columnName.Equals("elevation_m", StringComparison.OrdinalIgnoreCase))
+            {
+                hasElevationColumn = true;
+            }
+        }
+
+        return (hasGasScoreColumn, hasElevationColumn);
+    }
+
+    private static bool WeatherReadingsTableExists(SqliteConnection connection)
+    {
+        using var checkTableCommand = connection.CreateCommand(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='weather_readings';"
+        );
+        using var reader = checkTableCommand.ExecuteReader();
+        return reader.Read();
+    }
+
+    private static void AddColumnIfMissing(SqliteConnection connection, bool columnExists, string alterTableStatement)
+    {
+        if (columnExists)
+        {
+            return;
+        }
+
+        using var alterCommand = connection.CreateCommand(alterTableStatement);
+        alterCommand.ExecuteNonQuery();
+    }
+
     public const string Schema = """
 CREATE TABLE IF NOT EXISTS weather_readings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     station_id TEXT NOT NULL,
     location TEXT NOT NULL,
+    elevation_m REAL NULL,
     adapter_serial TEXT NOT NULL,
     adapter_name TEXT NOT NULL,
     sensor_kind TEXT NOT NULL,
@@ -117,6 +137,25 @@ CREATE TABLE IF NOT EXISTS sensor_status (
     last_error TEXT NULL,
     consecutive_failures INTEGER NOT NULL,
     state TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS failure_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    station_id TEXT NOT NULL,
+    adapter_serial TEXT NOT NULL,
+    i2c_address INTEGER NOT NULL,
+    observed_at_utc TEXT NOT NULL,
+    state TEXT NOT NULL,
+    category TEXT NOT NULL,
+    message TEXT NOT NULL,
+    consecutive_failures INTEGER NOT NULL,
+    last_success_utc TEXT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_failure_events_station_time ON failure_events(station_id, observed_at_utc);
+CREATE INDEX IF NOT EXISTS ix_failure_events_time ON failure_events(observed_at_utc);
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL,
+    updated_at_utc TEXT NOT NULL
 );
 """;
 }

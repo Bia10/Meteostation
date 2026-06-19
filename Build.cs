@@ -21,16 +21,16 @@ switch (command)
 {
     case "build":
         var buildConfig = commandArgs.FirstOrDefault(a => !a.StartsWith('-')) ?? "Debug";
-        Run("dotnet", ["build", solutionPath, "-c", buildConfig], repoRoot);
+        await RunAsync("dotnet", ["build", solutionPath, "-c", buildConfig], repoRoot);
         return 0;
 
     case "test":
-        Run("dotnet", ["test", solutionPath, .. commandArgs], repoRoot);
+        await RunAsync("dotnet", ["test", solutionPath, .. commandArgs], repoRoot);
         return 0;
 
     case "coverage":
         Directory.CreateDirectory(coverageOutputDirectory);
-        Run(
+        await RunAsync(
             "dotnet",
             [
                 "test",
@@ -52,49 +52,51 @@ switch (command)
         var runConfig = commandArgs.Length > 0 && !commandArgs[0].StartsWith('-') ? commandArgs[0] : "Debug";
         var appArgs =
             commandArgs.Length > 0 && !commandArgs[0].StartsWith('-') ? commandArgs.Skip(1).ToArray() : commandArgs;
-        Run("dotnet", ["run", "--project", appProject, "-c", runConfig, .. appArgs], repoRoot);
+        await RunAsync("dotnet", ["run", "--project", appProject, "-c", runConfig, .. appArgs], repoRoot);
         return 0;
 
     case "start":
         var startRid = commandArgs.FirstOrDefault(a => !a.StartsWith('-')) ?? RuntimeInformation.RuntimeIdentifier;
         var startArgs = commandArgs.Where(a => a != startRid).ToArray();
         var publishDir = Path.Combine(repoRoot, "publish", startRid);
-        var exeName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "MeteoStation.Host.exe" : "MeteoStation.Host";
+        var exeName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+            ? "MeteoStation.Host.exe"
+            : "MeteoStation.Host";
         var exePath = Path.Combine(publishDir, exeName);
 
         if (!File.Exists(exePath))
         {
             Console.WriteLine($"Published executable not found at '{exePath}'. Publishing first...");
-            Publish([startRid, "Release"], enableNativeAot: false);
+            await PublishAsync([startRid, "Release"], enableNativeAot: false);
         }
 
         Console.WriteLine($"Starting published application: {exePath}");
-        Run(exePath, startArgs, publishDir);
+        await RunAsync(exePath, startArgs, publishDir);
         return 0;
 
     case "project":
         if (commandArgs.Length == 0)
             throw new InvalidOperationException("Specify a project path or project file name.");
         var projectPath = ResolveProject(commandArgs[0], repoRoot);
-        Run("dotnet", ["run", "--project", projectPath, .. commandArgs.Skip(1)], repoRoot);
+        await RunAsync("dotnet", ["run", "--project", projectPath, .. commandArgs.Skip(1)], repoRoot);
         return 0;
 
     case "publish":
-        Publish(commandArgs, enableNativeAot: false);
+        await PublishAsync(commandArgs, enableNativeAot: false);
         return 0;
 
     case "publishaot":
-        Publish(commandArgs, enableNativeAot: true);
+        await PublishAsync(commandArgs, enableNativeAot: true);
         return 0;
 
     case "format":
-        Format(commandArgs);
+        await FormatAsync(commandArgs);
         return 0;
 
     case "clean":
         DeleteIfPresent(Path.Combine(repoRoot, "artifacts"));
         DeleteIfPresent(Path.Combine(repoRoot, "publish"));
-        Run("dotnet", ["clean", solutionPath], repoRoot);
+        await RunAsync("dotnet", ["clean", solutionPath], repoRoot);
         return 0;
 
     default:
@@ -102,7 +104,7 @@ switch (command)
         return 0;
 }
 
-void Publish(string[] arguments, bool enableNativeAot)
+async Task PublishAsync(string[] arguments, bool enableNativeAot)
 {
     var nextArgumentIndex = 0;
     var rid =
@@ -131,14 +133,14 @@ void Publish(string[] arguments, bool enableNativeAot)
     }
 
     publishArgs.AddRange(extraPublishArgs);
-    Run("dotnet", publishArgs, repoRoot);
+    await RunAsync("dotnet", publishArgs, repoRoot);
 }
 
-void Format(string[] arguments)
+async Task FormatAsync(string[] arguments)
 {
     var verify = arguments.Length > 0 && string.Equals(arguments[0], "check", StringComparison.OrdinalIgnoreCase);
-    Run("dotnet", ["tool", "restore"], repoRoot);
-    Run(
+    await RunAsync("dotnet", ["tool", "restore"], repoRoot);
+    await RunAsync(
         "dotnet",
         verify ? ["tool", "run", "csharpier", "--", "check", "."] : ["tool", "run", "csharpier", "--", "format", "."],
         repoRoot
@@ -146,8 +148,8 @@ void Format(string[] arguments)
 
     string[] extraFormatArgs = verify ? ["--no-restore", "--verify-no-changes"] : ["--no-restore"];
     var solutionRelativePath = NormalizeRelativePath(Path.GetRelativePath(repoRoot, solutionPath));
-    Run("dotnet", ["format", "style", solutionRelativePath, .. extraFormatArgs], repoRoot);
-    Run("dotnet", ["format", "analyzers", solutionRelativePath, .. extraFormatArgs], repoRoot);
+    await RunAsync("dotnet", ["format", "style", solutionRelativePath, .. extraFormatArgs], repoRoot);
+    await RunAsync("dotnet", ["format", "analyzers", solutionRelativePath, .. extraFormatArgs], repoRoot);
 }
 
 void Help()
@@ -256,7 +258,7 @@ static void CopyCoverageFiles(string repoRoot, string targetDirectory)
     }
 }
 
-static void Run(string executable, IEnumerable<string> arguments, string workingDirectory)
+static async Task RunAsync(string executable, IEnumerable<string> arguments, string workingDirectory)
 {
     var argumentList = arguments.ToArray();
     Console.WriteLine();
@@ -275,7 +277,7 @@ static void Run(string executable, IEnumerable<string> arguments, string working
 
     using var process =
         Process.Start(processStartInfo) ?? throw new InvalidOperationException($"Failed to start '{executable}'.");
-    process.WaitForExit();
+    await process.WaitForExitAsync();
     if (process.ExitCode != 0)
     {
         throw new InvalidOperationException($"Command failed with exit code {process.ExitCode}: {executable}");

@@ -1,8 +1,11 @@
 using System.Buffers;
 using System.Globalization;
-using Bia.ValueBuffers;
+using System.Net;
+using System.Text;
 using MeteoStation.Abstractions.Storage;
+using MeteoStation.Abstractions.Telemetry;
 using MeteoStation.Configuration;
+using MeteoStation.Meterology;
 
 namespace MeteoStation.Host.Endpoints;
 
@@ -18,113 +21,952 @@ public static class ChartEndpoints
     {
         string metric =
             Convert.ToString(context.Request.RouteValues["metric"], CultureInfo.InvariantCulture) ?? "temperature";
+        if (!SvgChartRenderer.TryNormalizeMetric(metric, out string normalizedMetric))
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            await context.Response.WriteAsync("Unsupported chart metric.", context.RequestAborted);
+            return;
+        }
+
         string? stationId = context.Request.Query.TryGetValue("stationId", out var stationValues)
             ? stationValues.ToString()
             : null;
+        string? range = context.Request.Query.TryGetValue("range", out var rangeValues) ? rangeValues.ToString() : null;
 
         var options = context.RequestServices.GetRequiredService<MeteoStationOptions>();
-        if (string.IsNullOrWhiteSpace(stationId))
-        {
-            stationId = options.Adapters.FirstOrDefault()?.Sensors.FirstOrDefault()?.StationId;
-        }
+        stationId = string.IsNullOrWhiteSpace(stationId)
+            ? options.Adapters.FirstOrDefault()?.Sensors.FirstOrDefault()?.StationId
+            : stationId.Trim();
 
         DateTimeOffset to = DateTimeOffset.UtcNow;
-        DateTimeOffset from = to - TimeSpan.FromHours(24);
+        (TimeSpan span, string rangeLabel) = NormalizeRange(range);
+        DateTimeOffset from = to - span;
 
         var readings = context.RequestServices.GetRequiredService<IReadingStore>();
-        var rows = await readings.QueryAsync(stationId, from, to, 200, context.RequestAborted);
-        string svg = SvgChartRenderer.Render(metric, rows);
+        var rows = await readings.QueryAsync(stationId, from, to, GetQueryLimit(rangeLabel), context.RequestAborted);
+        string svg = SvgChartRenderer.Render(normalizedMetric, rows, rangeLabel);
 
+        context.Response.Headers.CacheControl = "no-store, no-cache";
+        context.Response.Headers.Pragma = "no-cache";
+        context.Response.Headers.Expires = "0";
         await Results.Text(svg, "image/svg+xml").ExecuteAsync(context);
     }
+
+    private static (TimeSpan Span, string Label) NormalizeRange(string? range) =>
+        range switch
+        {
+            "1h" => (TimeSpan.FromHours(1), "1h"),
+            "7d" => (TimeSpan.FromDays(7), "7d"),
+            _ => (TimeSpan.FromHours(24), "24h"),
+        };
+
+    internal static int GetQueryLimit(string rangeLabel) =>
+        rangeLabel switch
+        {
+            "1h" => 3_600,
+            "7d" => 12_000,
+            _ => 7_200,
+        };
 }
 
 internal static class SvgChartRenderer
 {
-    public static string Render(string metric, MeteoStation.Abstractions.Telemetry.ProcessedWeatherReading[] rows)
+    private const int ChartWidth = 1200;
+    private const int ChartHeight = 520;
+    private const int PlotLeft = 110;
+    private const int PlotTop = 96;
+    private const int PlotRight = ChartWidth - 76;
+    private const int PlotBottom = ChartHeight - 82;
+    private const int PlotClipPadding = 8;
+    private const int MaxRenderedPoints = 1800;
+
+    private readonly record struct AxisSpec(
+        double BucketSize,
+        double TickStep,
+        double? Floor = null,
+        double? Ceiling = null
+    );
+
+    public static string Render(string metric, ProcessedWeatherReading[] rows, string rangeLabel)
     {
-        const int width = 720;
-        const int height = 240;
+        string metricLower = TryNormalizeMetric(metric, out string normalizedMetric) ? normalizedMetric : "temperature";
+        var details = GetMetricDetails(metricLower);
 
         if (rows.Length == 0)
-        {
-            return $"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\"><text x=\"20\" y=\"40\">No data</text></svg>";
-        }
+            return RenderEmptyChart(ChartWidth, ChartHeight, details.DisplayName, rangeLabel);
 
-        double[]? rented = null;
+        int sampleCapacity = Math.Min(rows.Length, MaxRenderedPoints + 2);
+        double[]? rentedValues = null;
+        long[]? rentedTimestamps = null;
         Span<double> values =
-            rows.Length <= 1024
-                ? stackalloc double[rows.Length]
-                : (rented = ArrayPool<double>.Shared.Rent(rows.Length)).AsSpan(0, rows.Length);
+            sampleCapacity <= 1024
+                ? stackalloc double[sampleCapacity]
+                : (rentedValues = ArrayPool<double>.Shared.Rent(sampleCapacity)).AsSpan(0, sampleCapacity);
+        Span<long> timestamps =
+            sampleCapacity <= 1024
+                ? stackalloc long[sampleCapacity]
+                : (rentedTimestamps = ArrayPool<long>.Shared.Rent(sampleCapacity)).AsSpan(0, sampleCapacity);
 
         try
         {
-            string metricLower = metric.ToLowerInvariant();
-            for (int i = 0; i < rows.Length; i++)
-            {
-                values[i] = metricLower switch
-                {
-                    "humidity" => rows[i].HumidityPercent,
-                    "pressure" => rows[i].PressureHPa,
-                    "gas" => rows[i].GasResistanceOhms,
-                    "dew" or "dewpoint" or "dew_point" or "dew_point_c" => rows[i].DewPointC,
-                    "absolute_humidity" or "absolutehumidity" or "absolute_humidity_g_m3" => rows[
-                        i
-                    ].AbsoluteHumidityGM3,
-                    "gas_score" or "iaq" or "gas_score_percent" => rows[i].GasScorePercent,
-                    "pressure_trend" or "pressuretrend" or "pressure_trend_hpa_1h" => rows[i].PressureTrendHPa1h ?? 0.0,
-                    _ => rows[i].TemperatureC,
-                };
-            }
+            int valueCount = CollectSamples(metricLower, rows, values, timestamps);
 
-            double min = values[0];
-            double max = values[0];
-            for (int i = 1; i < values.Length; i++)
-            {
-                if (values[i] < min)
-                    min = values[i];
-                if (values[i] > max)
-                    max = values[i];
-            }
+            if (valueCount == 0)
+                return RenderEmptyChart(ChartWidth, ChartHeight, details.DisplayName, rangeLabel);
 
-            if (Math.Abs(max - min) < 0.0001)
-            {
-                max = min + 1;
-            }
+            SortByTimestamp(timestamps, values, valueCount);
 
-            Span<char> initialBuffer = stackalloc char[512];
-            using var points = new ValueStringBuilder(initialBuffer);
-            for (int i = 0; i < values.Length; i++)
-            {
-                double x = 20 + ((double)i / Math.Max(1, values.Length - 1)) * (width - 40);
-                double y = height - 20 - ((values[i] - min) / (max - min)) * (height - 40);
-                if (i > 0)
-                {
-                    points.Append(' ');
-                }
+            (double min, double max) = CalculateValueRange(values, valueCount);
 
-                points.Append(x, "0.0", CultureInfo.InvariantCulture);
-                points.Append(',');
-                points.Append(y, "0.0", CultureInfo.InvariantCulture);
-            }
+            CalculateAxis(metricLower, min, max, out double axisMin, out double axisMax, out double tickStep);
 
-            return $"""
-                <svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img">
-                <title>{metric} chart</title>
-                <rect x="0" y="0" width="{width}" height="{height}" fill="white"/>
-                <text x="20" y="20" font-family="sans-serif" font-size="14">{metric} last 24h</text>
-                <polyline points="{points.WrittenSpan}" fill="none" stroke="black" stroke-width="2"/>
-                <text x="20" y="{height
-                    - 6}" font-family="sans-serif" font-size="12">min {min:0.##} / max {max:0.##}</text>
-                </svg>
-                """;
+            long firstTimestamp = timestamps[0];
+            long lastTimestamp = timestamps[valueCount - 1];
+            string pointMarkup = BuildPointMarkup(
+                values,
+                timestamps,
+                valueCount,
+                firstTimestamp,
+                lastTimestamp,
+                axisMin,
+                axisMax,
+                out double firstX,
+                out double lastX,
+                out double lastY
+            );
+            double currentVal = values[valueCount - 1];
+            return RenderPopulatedChart(
+                metricLower,
+                details,
+                rangeLabel,
+                min,
+                max,
+                currentVal,
+                firstTimestamp,
+                lastTimestamp,
+                pointMarkup,
+                firstX,
+                lastX,
+                lastY,
+                axisMin,
+                axisMax,
+                tickStep
+            );
         }
         finally
         {
-            if (rented is not null)
+            if (rentedValues is not null)
             {
-                ArrayPool<double>.Shared.Return(rented);
+                ArrayPool<double>.Shared.Return(rentedValues);
+            }
+
+            if (rentedTimestamps is not null)
+            {
+                ArrayPool<long>.Shared.Return(rentedTimestamps);
             }
         }
+    }
+
+    internal static bool TryNormalizeMetric(string? metric, out string normalizedMetric)
+    {
+        normalizedMetric = string.Empty;
+        if (string.IsNullOrWhiteSpace(metric))
+        {
+            return false;
+        }
+
+        string candidate = metric.Trim().ToLowerInvariant();
+        if (!IsSupportedMetric(candidate))
+        {
+            return false;
+        }
+
+        normalizedMetric = candidate;
+        return true;
+    }
+
+    private static bool IsSupportedMetric(string metric) =>
+        metric switch
+        {
+            "temperature"
+            or "temperature_c"
+            or "humidity"
+            or "humidity_percent"
+            or "pressure"
+            or "pressure_hpa"
+            or "gas"
+            or "gas_resistance"
+            or "gas_resistance_ohms"
+            or "pressure_trend"
+            or "pressuretrend"
+            or "pressure_trend_hpa_1h"
+            or "relative_humidity_ratio"
+            or "dew"
+            or "dewpoint"
+            or "dew_point"
+            or "dew_point_c"
+            or "frost"
+            or "frost_point"
+            or "frost_point_c"
+            or "wet_bulb"
+            or "wet_bulb_temperature"
+            or "wet_bulb_temperature_c"
+            or "dew_point_depression"
+            or "dew_point_depression_c"
+            or "saturation_vapor_pressure"
+            or "saturation_vapor_pressure_hpa"
+            or "saturation_vapor_pressure_over_ice"
+            or "saturation_vapor_pressure_over_ice_hpa"
+            or "vapor_pressure"
+            or "actual_vapor_pressure"
+            or "actual_vapor_pressure_hpa"
+            or "vpd"
+            or "vapor_pressure_deficit"
+            or "vapor_pressure_deficit_hpa"
+            or "absolute_humidity"
+            or "absolutehumidity"
+            or "absolute_humidity_g_m3"
+            or "mixing_ratio"
+            or "mixing_ratio_g_kg"
+            or "saturation_mixing_ratio"
+            or "saturation_mixing_ratio_g_kg"
+            or "specific_humidity"
+            or "specific_humidity_g_kg"
+            or "dry_air_partial_pressure"
+            or "dry_air_partial_pressure_hpa"
+            or "dry_air_density"
+            or "dry_air_density_kg_m3"
+            or "moist_air_density"
+            or "moist_air_density_kg_m3"
+            or "virtual_temperature"
+            or "virtual_temperature_c"
+            or "potential_temperature"
+            or "potential_temperature_k"
+            or "virtual_potential_temperature"
+            or "virtual_potential_temperature_k"
+            or "equivalent_potential_temperature"
+            or "equivalent_potential_temperature_k"
+            or "wet_bulb_potential_temperature"
+            or "wet_bulb_potential_temperature_k"
+            or "specific_enthalpy"
+            or "specific_enthalpy_kj_kg"
+            or "sensible_enthalpy"
+            or "sensible_enthalpy_kj_kg"
+            or "latent_enthalpy"
+            or "latent_enthalpy_kj_kg"
+            or "sensible_heat_fraction"
+            or "latent_heat_fraction"
+            or "moist_air_heat_capacity"
+            or "moist_air_specific_heat_j_kg_k"
+            or "moist_air_gas_constant"
+            or "moist_air_specific_gas_constant_j_kg_k"
+            or "heat_capacity_ratio"
+            or "speed_of_sound"
+            or "speed_of_sound_mps"
+            or "dynamic_viscosity"
+            or "dynamic_viscosity_pa_s"
+            or "kinematic_viscosity"
+            or "kinematic_viscosity_m2_s"
+            or "thermal_conductivity"
+            or "thermal_conductivity_w_m_k"
+            or "thermal_diffusivity"
+            or "thermal_diffusivity_m2_s"
+            or "prandtl_number"
+            or "total_molar_density"
+            or "total_molar_density_mol_m3"
+            or "water_vapor_molar_density"
+            or "water_vapor_molar_density_mol_m3"
+            or "water_vapor_molecules"
+            or "water_vapor_molecules_m3"
+            or "dry_air_mole_fraction"
+            or "water_vapor_mole_fraction"
+            or "mean_molar_mass"
+            or "mean_molar_mass_g_mol"
+            or "oxygen_partial_pressure"
+            or "oxygen_partial_pressure_hpa"
+            or "lcl"
+            or "lifted_condensation_level"
+            or "lifted_condensation_level_m"
+            or "pressure_altitude"
+            or "pressure_altitude_m"
+            or "density_altitude"
+            or "density_altitude_m"
+            or "relative_air_density"
+            or "relative_air_density_percent"
+            or "sea_level_pressure"
+            or "sea_level_pressure_hpa"
+            or "vertical_speed"
+            or "vertical_speed_mps"
+            or "moist_static_energy"
+            or "moist_static_energy_kj_kg"
+            or "radio_refractivity"
+            or "radio_refractivity_n"
+            or "refractive_index"
+            or "heat_index"
+            or "heat_index_c"
+            or "humidex"
+            or "humidex_c"
+            or "apparent_temperature"
+            or "apparent_temperature_c"
+            or "cloud_base"
+            or "cloud_base_estimate"
+            or "cloud_base_estimate_m"
+            or "humidifier_control_error"
+            or "humidifier_control_error_percent"
+            or "dehumidifier_control_error"
+            or "dehumidifier_control_error_percent"
+            or "condensation_risk"
+            or "condensation_risk_percent"
+            or "gas_score"
+            or "iaq"
+            or "gas_score_percent"
+            or "estimated_iaq"
+            or "estimated_iaq_index"
+            or "humidity_compensated_gas_score"
+            or "humidity_compensated_gas_score_percent"
+            or "gas_load"
+            or "gas_load_percent"
+            or "estimated_eco2"
+            or "estimated_eco2_ppm"
+            or "estimated_bvoc"
+            or "estimated_bvoc_ppm"
+            or "gas_conductance"
+            or "gas_conductance_micro_siemens"
+            or "gas_baseline_ratio"
+            or "log_gas_resistance"
+            or "log10_gas_resistance"
+            or "gas_baseline_log_delta"
+            or "gas_baseline_log10_delta"
+            or "boiling_point"
+            or "boiling_point_c" => true,
+            _ => false,
+        };
+
+    private static int CollectSamples(
+        string metricLower,
+        ProcessedWeatherReading[] rows,
+        Span<double> values,
+        Span<long> timestamps
+    )
+    {
+        int stride = Math.Max(1, (int)Math.Ceiling((double)rows.Length / MaxRenderedPoints));
+        int valueCount = 0;
+        for (int i = 0; i < rows.Length; i++)
+        {
+            if (stride > 1 && i != 0 && i != rows.Length - 1 && i % stride != 0)
+            {
+                continue;
+            }
+
+            if (!TryResolveMetricValue(metricLower, in rows[i], out double value) || !double.IsFinite(value))
+            {
+                continue;
+            }
+
+            values[valueCount] = value;
+            timestamps[valueCount] = rows[i].ObservedAtUtc.UtcTicks;
+            valueCount++;
+        }
+
+        return valueCount;
+    }
+
+    private static (double Min, double Max) CalculateValueRange(Span<double> values, int valueCount)
+    {
+        double min = values[0];
+        double max = values[0];
+        for (int i = 1; i < valueCount; i++)
+        {
+            if (values[i] < min)
+                min = values[i];
+            if (values[i] > max)
+                max = values[i];
+        }
+
+        return (min, max);
+    }
+
+    private static string BuildPointMarkup(
+        Span<double> values,
+        Span<long> timestamps,
+        int valueCount,
+        long firstTimestamp,
+        long lastTimestamp,
+        double axisMin,
+        double axisMax,
+        out double firstX,
+        out double lastX,
+        out double lastY
+    )
+    {
+        var points = new StringBuilder(valueCount * 16);
+        firstX = 0.0;
+        lastX = 0.0;
+        lastY = 0.0;
+
+        for (int i = 0; i < valueCount; i++)
+        {
+            double x = CalculateX(i, valueCount, timestamps[i], firstTimestamp, lastTimestamp, PlotLeft, PlotRight);
+            double y = CalculateY(values[i], axisMin, axisMax, PlotTop, PlotBottom);
+            if (i > 0)
+            {
+                points.Append(' ');
+            }
+
+            if (i == 0)
+            {
+                firstX = x;
+            }
+
+            lastX = x;
+            lastY = y;
+            points.Append(CultureInfo.InvariantCulture, $"{x:0.0},{y:0.0}");
+        }
+
+        return points.ToString();
+    }
+
+    private static string RenderPopulatedChart(
+        string metricLower,
+        (string DisplayName, string Unit, string ColorStart, string ColorEnd) details,
+        string rangeLabel,
+        double min,
+        double max,
+        double currentVal,
+        long firstTimestamp,
+        long lastTimestamp,
+        string pointMarkup,
+        double firstX,
+        double lastX,
+        double lastY,
+        double axisMin,
+        double axisMax,
+        double tickStep
+    )
+    {
+        string axisMarkup = RenderAxisMarkup(PlotLeft, PlotTop, PlotRight, PlotBottom, axisMin, axisMax, tickStep);
+        string chartId = string.Create(
+            CultureInfo.InvariantCulture,
+            $"{metricLower}-{firstTimestamp:x}-{lastTimestamp:x}"
+        );
+        string startTime = FormatTimeLabel(firstTimestamp);
+        string midTime = FormatTimeLabel(firstTimestamp + ((lastTimestamp - firstTimestamp) / 2));
+        string endTime = FormatTimeLabel(lastTimestamp);
+        string safeDisplayName = WebUtility.HtmlEncode(details.DisplayName);
+        string safeRangeLabel = WebUtility.HtmlEncode(rangeLabel);
+        string safeUnit = WebUtility.HtmlEncode(details.Unit);
+        string currentText = FormatValue(currentVal, details.Unit);
+        string axisMinText = FormatValue(axisMin, details.Unit);
+        string axisMaxText = FormatValue(axisMax, details.Unit);
+        int innerWidth = ChartWidth - 1;
+        int innerHeight = ChartHeight - 1;
+        int timeAxisLabelY = ChartHeight - 16;
+        int unitLabelY = PlotTop - 18;
+        int timeTickY = PlotBottom + 22;
+        double middleTimeX = (PlotLeft + PlotRight) / 2.0;
+
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"""
+            <svg xmlns="http://www.w3.org/2000/svg" width="{ChartWidth}" height="{ChartHeight}" viewBox="0 0 {ChartWidth} {ChartHeight}" role="img">
+            <title>{safeDisplayName} chart</title>
+            <desc>{safeDisplayName} readings for the selected {safeRangeLabel} range with labeled time and value axes.</desc>
+            <defs>
+              <linearGradient id="lineGrad-{chartId}" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="{details.ColorStart}" />
+                <stop offset="100%" stop-color="{details.ColorEnd}" />
+              </linearGradient>
+              <linearGradient id="areaGrad-{chartId}" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="{details.ColorStart}" stop-opacity="0.12" />
+                <stop offset="100%" stop-color="{details.ColorStart}" stop-opacity="0.00" />
+              </linearGradient>
+              <clipPath id="plotClip-{chartId}">
+                <rect x="{PlotLeft - PlotClipPadding}" y="{PlotTop - PlotClipPadding}" width="{PlotRight - PlotLeft + (PlotClipPadding * 2)}" height="{PlotBottom - PlotTop + (PlotClipPadding * 2)}" />
+              </clipPath>
+            </defs>
+
+            <rect x="0" y="0" width="{ChartWidth}" height="{ChartHeight}" fill="#101218" rx="8" ry="8"/>
+            <rect x="0.5" y="0.5" width="{innerWidth}" height="{innerHeight}" fill="none" stroke="rgba(148, 163, 184, 0.22)" stroke-width="1" rx="8" ry="8"/>
+
+            <text x="{PlotLeft}" y="42" font-family="system-ui, sans-serif" font-size="26" font-weight="700" fill="#f8fafc">{safeDisplayName}</text>
+            <text x="{PlotLeft}" y="72" font-family="system-ui, sans-serif" font-size="17" font-weight="500" fill="#94a3b8">Last {safeRangeLabel} · current {currentText} · scale {axisMinText}-{axisMaxText}</text>
+            <text x="{PlotLeft}" y="{timeAxisLabelY}" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#94a3b8">Time (UTC)</text>
+            <text x="{PlotLeft
+                - 74}" y="{unitLabelY}" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#94a3b8">{safeUnit}</text>
+
+            {axisMarkup}
+            <line x1="{PlotLeft}" y1="{PlotBottom}" x2="{PlotRight}" y2="{PlotBottom}" stroke="rgba(148, 163, 184, 0.44)" stroke-width="1.5" />
+            <line x1="{PlotLeft}" y1="{PlotTop}" x2="{PlotLeft}" y2="{PlotBottom}" stroke="rgba(148, 163, 184, 0.44)" stroke-width="1.5" />
+            <text x="{PlotLeft}" y="{timeTickY}" font-family="system-ui, sans-serif" font-size="15" fill="#94a3b8" text-anchor="start">{startTime}</text>
+            <text x="{middleTimeX:0.0}" y="{timeTickY}" font-family="system-ui, sans-serif" font-size="15" fill="#94a3b8" text-anchor="middle">{midTime}</text>
+            <text x="{PlotRight}" y="{timeTickY}" font-family="system-ui, sans-serif" font-size="15" fill="#94a3b8" text-anchor="end">{endTime}</text>
+
+            <g clip-path="url(#plotClip-{chartId})">
+              <polygon points="{pointMarkup} {lastX:0.0},{PlotBottom:0.0} {firstX:0.0},{PlotBottom:0.0}" fill="url(#areaGrad-{chartId})" />
+              <polyline points="{pointMarkup}" fill="none" stroke="url(#lineGrad-{chartId})" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+            </g>
+            <circle cx="{lastX:0.0}" cy="{lastY:0.0}" r="5.4" fill="#101218" stroke="{details.ColorEnd}" stroke-width="2.6" />
+            </svg>
+            """
+        );
+    }
+
+    private static string RenderEmptyChart(int width, int height, string displayName, string rangeLabel)
+    {
+        string safeDisplayName = WebUtility.HtmlEncode(displayName);
+        string safeRangeLabel = WebUtility.HtmlEncode(rangeLabel);
+        int innerWidth = width - 1;
+        int innerHeight = height - 1;
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"""
+            <svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img">
+            <title>{safeDisplayName} chart</title>
+            <rect x="0" y="0" width="{width}" height="{height}" fill="#101218" rx="8" ry="8"/>
+            <rect x="0.5" y="0.5" width="{innerWidth}" height="{innerHeight}" fill="none" stroke="rgba(148, 163, 184, 0.22)" stroke-width="1" rx="8" ry="8"/>
+            <text x="42" y="56" fill="#f8fafc" font-family="system-ui, sans-serif" font-size="26" font-weight="700">{safeDisplayName}</text>
+            <text x="42" y="90" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="17">No readings for the selected {safeRangeLabel} range.</text>
+            </svg>
+            """
+        );
+    }
+
+    private static void SortByTimestamp(Span<long> timestamps, Span<double> values, int valueCount)
+    {
+        for (int i = 1; i < valueCount; i++)
+        {
+            long timestamp = timestamps[i];
+            double value = values[i];
+            int j = i - 1;
+            while (j >= 0 && timestamps[j] > timestamp)
+            {
+                timestamps[j + 1] = timestamps[j];
+                values[j + 1] = values[j];
+                j--;
+            }
+
+            timestamps[j + 1] = timestamp;
+            values[j + 1] = value;
+        }
+    }
+
+    private static double CalculateX(
+        int index,
+        int valueCount,
+        long timestamp,
+        long firstTimestamp,
+        long lastTimestamp,
+        int plotLeft,
+        int plotRight
+    )
+    {
+        if (valueCount == 1)
+            return (plotLeft + plotRight) / 2.0;
+
+        double plotWidth = plotRight - plotLeft;
+        if (lastTimestamp == firstTimestamp)
+            return plotLeft + ((double)index / (valueCount - 1)) * plotWidth;
+
+        return plotLeft + ((double)(timestamp - firstTimestamp) / (lastTimestamp - firstTimestamp)) * plotWidth;
+    }
+
+    private static double CalculateY(double value, double axisMin, double axisMax, int plotTop, int plotBottom)
+    {
+        double y = plotBottom - ((value - axisMin) / (axisMax - axisMin)) * (plotBottom - plotTop);
+        return Math.Clamp(y, plotTop, plotBottom);
+    }
+
+    private static void CalculateAxis(
+        string metricLower,
+        double min,
+        double max,
+        out double axisMin,
+        out double axisMax,
+        out double tickStep
+    )
+    {
+        if (TryGetAxisSpec(metricLower, out var spec))
+        {
+            CalculateStableAxis(min, max, spec, out axisMin, out axisMax, out tickStep);
+            return;
+        }
+
+        CalculateDynamicAxis(min, max, out axisMin, out axisMax, out tickStep);
+    }
+
+    private static void CalculateStableAxis(
+        double min,
+        double max,
+        AxisSpec spec,
+        out double axisMin,
+        out double axisMax,
+        out double tickStep
+    )
+    {
+        tickStep = spec.TickStep;
+        axisMin = spec.Floor ?? Math.Floor(min / spec.BucketSize) * spec.BucketSize;
+        axisMax = spec.Ceiling ?? Math.Ceiling(max / spec.BucketSize) * spec.BucketSize;
+
+        if (spec.Floor is double floor && min < floor)
+        {
+            axisMin = Math.Floor(min / spec.BucketSize) * spec.BucketSize;
+        }
+
+        if (spec.Ceiling is double ceiling && max > ceiling)
+        {
+            axisMax = Math.Ceiling(max / spec.BucketSize) * spec.BucketSize;
+        }
+
+        if (axisMin > min)
+        {
+            axisMin -= spec.BucketSize;
+        }
+
+        if (axisMax < max)
+        {
+            axisMax += spec.BucketSize;
+        }
+
+        if (Math.Abs(axisMax - axisMin) < spec.TickStep)
+        {
+            axisMax = axisMin + Math.Max(spec.BucketSize, spec.TickStep);
+        }
+    }
+
+    private static void CalculateDynamicAxis(
+        double min,
+        double max,
+        out double axisMin,
+        out double axisMax,
+        out double tickStep
+    )
+    {
+        if (Math.Abs(max - min) < 0.0001)
+        {
+            double padding = Math.Max(Math.Abs(min) * 0.02, 1.0);
+            min -= padding;
+            max += padding;
+        }
+
+        double range = NiceNumber(max - min, round: false);
+        tickStep = NiceNumber(range / 4.0, round: true);
+        axisMin = Math.Floor(min / tickStep) * tickStep;
+        axisMax = Math.Ceiling(max / tickStep) * tickStep;
+
+        if (Math.Abs(axisMax - axisMin) < 0.0001)
+        {
+            axisMax = axisMin + tickStep;
+        }
+    }
+
+    private static bool TryGetAxisSpec(string metricLower, out AxisSpec spec)
+    {
+        spec = metricLower switch
+        {
+            "temperature" or "temperature_c" => new AxisSpec(5.0, 1.0),
+            "dew" or "dewpoint" or "dew_point" or "dew_point_c" => new AxisSpec(5.0, 1.0),
+            "frost" or "frost_point" or "frost_point_c" => new AxisSpec(5.0, 1.0),
+            "wet_bulb" or "wet_bulb_temperature" or "wet_bulb_temperature_c" => new AxisSpec(5.0, 1.0),
+            "heat_index" or "heat_index_c" => new AxisSpec(5.0, 1.0),
+            "humidex" or "humidex_c" => new AxisSpec(5.0, 1.0),
+            "apparent_temperature" or "apparent_temperature_c" => new AxisSpec(5.0, 1.0),
+            "pressure" or "pressure_hpa" or "sea_level_pressure" or "sea_level_pressure_hpa" => new AxisSpec(10.0, 2.0),
+            "pressure_trend" or "pressuretrend" or "pressure_trend_hpa_1h" => new AxisSpec(2.0, 0.5),
+            "humidity" or "humidity_percent" or "relative_humidity_ratio" => new AxisSpec(100.0, 25.0, 0.0, 100.0),
+            "gas_score" or "gas_score_percent" => new AxisSpec(100.0, 25.0, 0.0, 100.0),
+            "humidity_compensated_gas_score" or "humidity_compensated_gas_score_percent" => new AxisSpec(
+                100.0,
+                25.0,
+                0.0,
+                100.0
+            ),
+            "gas_load" or "gas_load_percent" => new AxisSpec(100.0, 25.0, 0.0, 100.0),
+            "condensation_risk" or "condensation_risk_percent" => new AxisSpec(100.0, 25.0, 0.0, 100.0),
+            "relative_air_density" or "relative_air_density_percent" => new AxisSpec(100.0, 25.0, 0.0, 100.0),
+            "estimated_iaq" or "estimated_iaq_index" => new AxisSpec(500.0, 100.0, 0.0, 500.0),
+            "estimated_eco2" or "estimated_eco2_ppm" => new AxisSpec(500.0, 100.0, 0.0),
+            "estimated_bvoc" or "estimated_bvoc_ppm" => new AxisSpec(1.0, 0.2, 0.0),
+            "vpd" or "vapor_pressure_deficit" or "vapor_pressure_deficit_hpa" => new AxisSpec(1.0, 0.2, 0.0),
+            "actual_vapor_pressure" or "actual_vapor_pressure_hpa" => new AxisSpec(10.0, 2.0, 0.0),
+            "saturation_vapor_pressure" or "saturation_vapor_pressure_hpa" => new AxisSpec(10.0, 2.0, 0.0),
+            "absolute_humidity" or "absolutehumidity" or "absolute_humidity_g_m3" => new AxisSpec(10.0, 2.0, 0.0),
+            _ => default,
+        };
+
+        return spec.BucketSize > 0.0 && spec.TickStep > 0.0;
+    }
+
+    private static double NiceNumber(double value, bool round)
+    {
+        if (value <= 0.0 || !double.IsFinite(value))
+            return 1.0;
+
+        double exponent = Math.Floor(Math.Log10(value));
+        double fraction = value / Math.Pow(10.0, exponent);
+        double niceFraction;
+        if (round)
+        {
+            niceFraction = fraction switch
+            {
+                < 1.5 => 1.0,
+                < 3.0 => 2.0,
+                < 7.0 => 5.0,
+                _ => 10.0,
+            };
+        }
+        else
+        {
+            niceFraction = fraction switch
+            {
+                <= 1.0 => 1.0,
+                <= 2.0 => 2.0,
+                <= 5.0 => 5.0,
+                _ => 10.0,
+            };
+        }
+
+        return niceFraction * Math.Pow(10.0, exponent);
+    }
+
+    private static string RenderAxisMarkup(
+        int plotLeft,
+        int plotTop,
+        int plotRight,
+        int plotBottom,
+        double axisMin,
+        double axisMax,
+        double tickStep
+    )
+    {
+        var axisMarkup = new StringBuilder();
+        int tickGuard = 0;
+        for (double tick = axisMin; tick <= axisMax + (tickStep * 0.5) && tickGuard < 12; tick += tickStep)
+        {
+            double y = CalculateY(tick, axisMin, axisMax, plotTop, plotBottom);
+            double labelY = y + 4.0;
+            string label = FormatTick(tick, tickStep);
+            axisMarkup.Append(
+                CultureInfo.InvariantCulture,
+                $"""
+                <line x1="{plotLeft}" y1="{y:0.0}" x2="{plotRight}" y2="{y:0.0}" stroke="rgba(148, 163, 184, 0.14)" stroke-width="1.25" stroke-dasharray="4 6" />
+                <text x="{plotLeft
+                    - 14}" y="{labelY:0.0}" font-family="system-ui, sans-serif" font-size="15" fill="#94a3b8" text-anchor="end">{label}</text>
+                """
+            );
+            tickGuard++;
+        }
+
+        return axisMarkup.ToString();
+    }
+
+    private static string FormatTimeLabel(long utcTicks) =>
+        new DateTime(utcTicks, DateTimeKind.Utc).ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    private static string FormatTick(double value, double tickStep)
+    {
+        string format = Math.Abs(tickStep) switch
+        {
+            >= 10.0 => "0",
+            >= 1.0 => "0.#",
+            >= 0.1 => "0.#",
+            >= 0.01 => "0.##",
+            _ => "0.###",
+        };
+        return value.ToString(format, CultureInfo.InvariantCulture);
+    }
+
+    private static string FormatValue(double value, string unit) =>
+        string.Create(CultureInfo.InvariantCulture, $"{value:0.##}{unit}");
+
+    private static (string DisplayName, string Unit, string ColorStart, string ColorEnd) GetMetricDetails(
+        string metricLower
+    )
+    {
+        return metricLower switch
+        {
+            "temperature" or "temperature_c" => ("Temperature", "°C", "#ff6b6b", "#ffbc00"),
+            "humidity" or "humidity_percent" => ("Humidity", "%", "#38ef7d", "#11998e"),
+            "pressure" or "pressure_hpa" => ("Pressure", "hPa", "#00c6ff", "#0072ff"),
+            "dew" or "dewpoint" or "dew_point" or "dew_point_c" => ("Dew Point", "°C", "#a8c0ff", "#3f2b96"),
+            "vpd" or "vapor_pressure_deficit" or "vapor_pressure_deficit_hpa" => (
+                "Vapor Pressure Deficit",
+                "hPa",
+                "#ff007f",
+                "#7f00ff"
+            ),
+            "sea_level_pressure" or "sea_level_pressure_hpa" => ("Sea Level Pressure", "hPa", "#00f2fe", "#4facfe"),
+            "gas" or "gas_resistance" or "gas_resistance_ohms" => ("Gas Resistance", "Ω", "#f5576c", "#f093fb"),
+            "gas_score" or "gas_score_percent" => ("Gas Score", "%", "#8fd3f4", "#84fab0"),
+            "estimated_iaq" or "estimated_iaq_index" => ("Estimated IAQ", " Index", "#e0c3fc", "#8ec5fc"),
+            "humidity_compensated_gas_score" or "humidity_compensated_gas_score_percent" => (
+                "Compensated Gas Score",
+                "%",
+                "#f093fb",
+                "#f5576c"
+            ),
+            "gas_load" or "gas_load_percent" => ("Gas Load", "%", "#4facfe", "#00f2fe"),
+            "estimated_eco2" or "estimated_eco2_ppm" => ("Estimated eCO2", " ppm", "#2af598", "#009efd"),
+            "estimated_bvoc" or "estimated_bvoc_ppm" => ("Estimated bVOC", " ppm", "#fbc2eb", "#a6c1ee"),
+            "heat_index" or "heat_index_c" => ("Heat Index", "°C", "#fad0c4", "#ffd1ff"),
+            "apparent_temperature" or "apparent_temperature_c" => ("Apparent Temperature", "°C", "#ffd1ff", "#fad0c4"),
+            "cloud_base" or "cloud_base_estimate" or "cloud_base_estimate_m" => (
+                "Cloud Base Estimate",
+                "m",
+                "#f093fb",
+                "#f5576c"
+            ),
+            "condensation_risk" or "condensation_risk_percent" => ("Condensation Risk", "%", "#ff0844", "#ffb199"),
+            "speed_of_sound" or "speed_of_sound_mps" => ("Speed of Sound", " m/s", "#84fab0", "#8fd3f4"),
+            _ => (
+                System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(metricLower.Replace("_", " ")),
+                "",
+                "#00f2fe",
+                "#4facfe"
+            ),
+        };
+    }
+
+    private static bool TryResolveMetricValue(string metric, in ProcessedWeatherReading row, out double value)
+    {
+        switch (metric)
+        {
+            case "temperature":
+            case "temperature_c":
+                value = row.TemperatureC;
+                return row.HasTemperature;
+            case "humidity":
+            case "humidity_percent":
+                value = row.HumidityPercent;
+                return row.HasHumidity;
+            case "pressure":
+            case "pressure_hpa":
+                value = row.PressureHPa;
+                return row.HasPressure;
+            case "gas":
+            case "gas_resistance":
+            case "gas_resistance_ohms":
+                value = row.GasResistanceOhms;
+                return row.HasGasResistance;
+            case "pressure_trend":
+            case "pressuretrend":
+            case "pressure_trend_hpa_1h":
+                value = row.PressureTrendHPa1h ?? 0.0;
+                return row.PressureTrendHPa1h is not null;
+        }
+
+        var meterology = row.Meterology;
+
+        double? derivedValue = metric switch
+        {
+            "relative_humidity_ratio" => meterology.RelativeHumidityRatio,
+            "dew" or "dewpoint" or "dew_point" or "dew_point_c" => meterology.DewPointC,
+            "frost" or "frost_point" or "frost_point_c" => meterology.FrostPointC,
+            "wet_bulb" or "wet_bulb_temperature" or "wet_bulb_temperature_c" => meterology.WetBulbTemperatureC,
+            "dew_point_depression" or "dew_point_depression_c" => meterology.DewPointDepressionC,
+            "saturation_vapor_pressure" or "saturation_vapor_pressure_hpa" => meterology.SaturationVaporPressureHPa,
+            "saturation_vapor_pressure_over_ice" or "saturation_vapor_pressure_over_ice_hpa" =>
+                meterology.SaturationVaporPressureOverIceHPa,
+            "vapor_pressure" or "actual_vapor_pressure" or "actual_vapor_pressure_hpa" =>
+                meterology.ActualVaporPressureHPa,
+            "vpd" or "vapor_pressure_deficit" or "vapor_pressure_deficit_hpa" => meterology.VaporPressureDeficitHPa,
+            "absolute_humidity" or "absolutehumidity" or "absolute_humidity_g_m3" => meterology.AbsoluteHumidityGM3,
+            "mixing_ratio" or "mixing_ratio_g_kg" => meterology.MixingRatioGKg,
+            "saturation_mixing_ratio" or "saturation_mixing_ratio_g_kg" => meterology.SaturationMixingRatioGKg,
+            "specific_humidity" or "specific_humidity_g_kg" => meterology.SpecificHumidityGKg,
+            "dry_air_partial_pressure" or "dry_air_partial_pressure_hpa" => meterology.DryAirPartialPressureHPa,
+            "dry_air_density" or "dry_air_density_kg_m3" => meterology.DryAirDensityKgM3,
+            "moist_air_density" or "moist_air_density_kg_m3" => meterology.MoistAirDensityKgM3,
+            "virtual_temperature" or "virtual_temperature_c" => meterology.VirtualTemperatureC,
+            "potential_temperature" or "potential_temperature_k" => meterology.PotentialTemperatureK,
+            "virtual_potential_temperature" or "virtual_potential_temperature_k" =>
+                meterology.VirtualPotentialTemperatureK,
+            "equivalent_potential_temperature" or "equivalent_potential_temperature_k" =>
+                meterology.EquivalentPotentialTemperatureK,
+            "wet_bulb_potential_temperature" or "wet_bulb_potential_temperature_k" =>
+                meterology.WetBulbPotentialTemperatureK,
+            "specific_enthalpy" or "specific_enthalpy_kj_kg" => meterology.SpecificEnthalpyKJKg,
+            "sensible_enthalpy" or "sensible_enthalpy_kj_kg" => meterology.SensibleEnthalpyKJKg,
+            "latent_enthalpy" or "latent_enthalpy_kj_kg" => meterology.LatentEnthalpyKJKg,
+            "sensible_heat_fraction" => meterology.SensibleHeatFraction,
+            "latent_heat_fraction" => meterology.LatentHeatFraction,
+            "moist_air_heat_capacity" or "moist_air_specific_heat_j_kg_k" => meterology.MoistAirSpecificHeatJPerKgK,
+            "moist_air_gas_constant" or "moist_air_specific_gas_constant_j_kg_k" =>
+                meterology.MoistAirSpecificGasConstantJPerKgK,
+            "heat_capacity_ratio" => meterology.HeatCapacityRatio,
+            "speed_of_sound" or "speed_of_sound_mps" => meterology.SpeedOfSoundMps,
+            "dynamic_viscosity" or "dynamic_viscosity_pa_s" => meterology.DynamicViscosityPaS,
+            "kinematic_viscosity" or "kinematic_viscosity_m2_s" => meterology.KinematicViscosityM2S,
+            "thermal_conductivity" or "thermal_conductivity_w_m_k" => meterology.ThermalConductivityWPerMK,
+            "thermal_diffusivity" or "thermal_diffusivity_m2_s" => meterology.ThermalDiffusivityM2S,
+            "prandtl_number" => meterology.PrandtlNumber,
+            "total_molar_density" or "total_molar_density_mol_m3" => meterology.TotalMolarDensityMolM3,
+            "water_vapor_molar_density" or "water_vapor_molar_density_mol_m3" => meterology.WaterVaporMolarDensityMolM3,
+            "water_vapor_molecules" or "water_vapor_molecules_m3" => meterology.WaterVaporMoleculesPerM3,
+            "dry_air_mole_fraction" => meterology.DryAirMoleFraction,
+            "water_vapor_mole_fraction" => meterology.WaterVaporMoleFraction,
+            "mean_molar_mass" or "mean_molar_mass_g_mol" => meterology.MeanMolarMassGPerMol,
+            "oxygen_partial_pressure" or "oxygen_partial_pressure_hpa" => meterology.OxygenPartialPressureHPa,
+            "lcl" or "lifted_condensation_level" or "lifted_condensation_level_m" =>
+                meterology.LiftedCondensationLevelM,
+            "pressure_altitude" or "pressure_altitude_m" => meterology.PressureAltitudeM,
+            "density_altitude" or "density_altitude_m" => meterology.DensityAltitudeM,
+            "relative_air_density" or "relative_air_density_percent" => meterology.RelativeAirDensityPercent,
+            "sea_level_pressure" or "sea_level_pressure_hpa" => !row.HasPressure
+            || row.Endpoint.ElevationM is not double elevationM
+            || meterology.VirtualTemperatureC is not double virtualTemperatureC
+                ? null
+                : MeterologyCalculator.CalculateSeaLevelPressureHPa(row.PressureHPa, elevationM, virtualTemperatureC),
+            "vertical_speed" or "vertical_speed_mps" => !row.HasPressure
+            || row.PressureTrendHPa1h is not double pressureTrendHPa1h
+            || meterology.VirtualTemperatureC is not double verticalTemperatureC
+                ? null
+                : MeterologyCalculator.CalculateVerticalSpeedMps(
+                    pressureTrendHPa1h,
+                    row.PressureHPa,
+                    verticalTemperatureC
+                ),
+            "moist_static_energy" or "moist_static_energy_kj_kg" => !row.HasTemperature
+            || row.Endpoint.ElevationM is not double moistStaticEnergyElevationM
+            || meterology.SpecificHumidityGKg is not double specificHumidityGKg
+                ? null
+                : MeterologyCalculator.CalculateMoistStaticEnergyKJKg(
+                    row.TemperatureC,
+                    specificHumidityGKg,
+                    moistStaticEnergyElevationM
+                ),
+            "radio_refractivity" or "radio_refractivity_n" => meterology.RadioRefractivityN,
+            "refractive_index" => meterology.RefractiveIndex,
+            "heat_index" or "heat_index_c" => meterology.HeatIndexC,
+            "humidex" or "humidex_c" => meterology.HumidexC,
+            "apparent_temperature" or "apparent_temperature_c" => meterology.ApparentTemperatureC,
+            "cloud_base" or "cloud_base_estimate" or "cloud_base_estimate_m" => meterology.CloudBaseEstimateM,
+            "humidifier_control_error" or "humidifier_control_error_percent" =>
+                meterology.HumidifierControlErrorPercent,
+            "dehumidifier_control_error" or "dehumidifier_control_error_percent" =>
+                meterology.DehumidifierControlErrorPercent,
+            "condensation_risk" or "condensation_risk_percent" => meterology.CondensationRiskPercent,
+            "gas_score" or "iaq" or "gas_score_percent" => meterology.GasScorePercent,
+            "estimated_iaq" or "estimated_iaq_index" => meterology.EstimatedIaqIndex,
+            "humidity_compensated_gas_score" or "humidity_compensated_gas_score_percent" =>
+                meterology.HumidityCompensatedGasScorePercent,
+            "gas_load" or "gas_load_percent" => meterology.GasLoadPercent,
+            "estimated_eco2" or "estimated_eco2_ppm" => meterology.EstimatedEco2Ppm,
+            "estimated_bvoc" or "estimated_bvoc_ppm" => meterology.EstimatedBvocPpm,
+            "gas_conductance" or "gas_conductance_micro_siemens" => meterology.GasConductanceMicroSiemens,
+            "gas_baseline_ratio" => meterology.GasBaselineRatio,
+            "log_gas_resistance" or "log10_gas_resistance" => meterology.Log10GasResistance,
+            "gas_baseline_log_delta" or "gas_baseline_log10_delta" => meterology.GasBaselineLog10Delta,
+            "boiling_point" or "boiling_point_c" => meterology.BoilingPointC,
+            _ => row.HasTemperature ? row.TemperatureC : null,
+        };
+
+        if (derivedValue is null)
+        {
+            value = 0.0;
+            return false;
+        }
+
+        value = derivedValue.Value;
+        return true;
     }
 }

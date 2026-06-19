@@ -1,4 +1,5 @@
 using MeteoStation.Abstractions.Storage;
+using MeteoStation.Acquisition;
 using MeteoStation.Configuration;
 using MeteoStation.Host.Queries;
 using MeteoStation.Host.Slices;
@@ -13,13 +14,22 @@ public static class DashboardEndpoints
             "/",
             async (
                 MeteoStationOptions options,
+                IMeteoStationSettings settings,
                 IReadingStore readings,
-                IAlertStore alerts,
+                IStatusStore statuses,
+                AdapterFleetService fleet,
                 HttpContext context,
                 CancellationToken ct
             ) =>
             {
-                var model = await DashboardQuery.LoadAsync(options, readings, alerts, ct);
+                await settings.InitializeAsync(ct);
+                var model = await DashboardQuery.LoadAsync(
+                    settings.Current.ApplyTo(options),
+                    readings,
+                    statuses,
+                    fleet,
+                    ct
+                );
                 context.Response.ContentType = "text/html; charset=utf-8";
                 await Dashboard.Create(model).RenderAsync(context.Response.BodyWriter);
             }

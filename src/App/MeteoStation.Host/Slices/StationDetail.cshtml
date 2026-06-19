@@ -1,21 +1,22 @@
-@inherits RazorSlice<HistoryView>
+@inherits RazorSlice<StationDetailShellView>
 @implements IUsesLayout<Layout, LayoutView>
 
-<h2>Station @Model.StationId</h2>
-@if (Model.Readings.Length == 0)
-{
-    <p>No readings found.</p>
-}
-else
-{
-    var station = Model.Readings[0];
-    <dl class="details">
-        <dt>Temperature</dt><dd>@station.TemperatureC.ToString("0.00", CultureInfo.InvariantCulture) °C</dd>
-        <dt>Humidity</dt><dd>@station.HumidityPercent.ToString("0.00", CultureInfo.InvariantCulture) %</dd>
-        <dt>Pressure</dt><dd>@station.PressureHPa.ToString("0.00", CultureInfo.InvariantCulture) hPa</dd>
-        <dt>Gas</dt><dd>@station.GasResistanceOhms.ToString("0", CultureInfo.InvariantCulture) Ω</dd>
-    </dl>
-    <img src="/charts/temperature.svg?stationId=@station.StationId" alt="Temperature chart">
+@{
+    var stationQuery = Uri.EscapeDataString(Model.StationId);
+    var rangeQuery = Uri.EscapeDataString(Model.Range);
+    var metricQuery = Uri.EscapeDataString(Model.ChartMetric);
+    var tabQuery = Uri.EscapeDataString(Model.ActiveTab);
+    var detailFrameHref = $"/live/stations/{stationQuery}/detail?range={rangeQuery}&metric={metricQuery}&tab={tabQuery}";
+    var detailFrameClass = string.Create(
+        CultureInfo.InvariantCulture,
+        $"live-frame live-station-detail-frame tab-{Model.ActiveTab}"
+    );
 }
 
-@functions { public LayoutView LayoutModel => new("Station detail", Model.GeneratedAtUtc, 10); }
+<section class="station-live-page" aria-label="Station @Model.StationId">
+    <iframe class="@detailFrameClass" name="station-detail-frame" src="@detailFrameHref" title="Station @Model.StationId detail" scrolling="no"></iframe>
+</section>
+
+@functions {
+    public LayoutView LayoutModel => new("Station detail", Model.GeneratedAtUtc, 0, "/stations");
+}

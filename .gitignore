@@ -23,5 +23,12 @@ BenchmarkDotNet.Artifacts/
 # Publish output
 publish/
 
+# Local MeteoStation runtime state
+src/App/MeteoStation.Host/*.db
+src/App/MeteoStation.Host/*.db-*
+src/App/MeteoStation.Host/*.sqlite*
+src/App/MeteoStation.Host/fallback-readings.jsonl
+src/App/MeteoStation.Host/logs/
+
 # Local launch profiles override
 Properties/launchSettings.local.json

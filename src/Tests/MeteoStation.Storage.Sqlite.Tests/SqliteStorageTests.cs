@@ -48,7 +48,15 @@ public class SqliteStorageTests : IDisposable
 
         // 2. Test Reading Store
         var readingStore = new SqliteReadingStore(_factory, _initializer);
-        var endpoint = new SensorEndpoint("station_a", "living_room", "serial123", "ft232h", 0x76, SensorKind.Bme680);
+        var endpoint = new SensorEndpoint(
+            "station_a",
+            "living_room",
+            312.5,
+            "serial123",
+            "ft232h",
+            0x76,
+            SensorKind.Bme680
+        );
         var reading = new ProcessedWeatherReading(
             endpoint,
             DateTimeOffset.UtcNow,
@@ -75,6 +83,7 @@ public class SqliteStorageTests : IDisposable
         var latestAll = await readingStore.GetLatestForAllStationsAsync(CancellationToken.None);
         await Assert.That(latestAll).Count().IsEqualTo(1);
         await Assert.That(latestAll[0].Endpoint.StationId).IsEqualTo("station_a");
+        await Assert.That(latestAll[0].Endpoint.ElevationM).IsEqualTo(312.5);
         await Assert.That(latestAll[0].PressureTrendHPa1h).IsEqualTo(1.5);
 
         var latest = await readingStore.GetLatestAsync("station_a", CancellationToken.None);
@@ -156,6 +165,59 @@ public class SqliteStorageTests : IDisposable
         await Assert.That(statuses).Count().IsEqualTo(1);
         await Assert.That(statuses[0].State).IsEqualTo(SensorState.Healthy);
 
+        var missingAt = DateTimeOffset.UtcNow.AddSeconds(1);
+        await statusStore.UpsertAsync(
+            new SensorStatus(
+                "station_a",
+                "serial123",
+                0x76,
+                missingAt,
+                statuses[0].LastSuccessUtc,
+                missingAt,
+                "Sensor not detected on I2C bus",
+                2,
+                SensorState.Missing
+            ),
+            CancellationToken.None
+        );
+
+        var failureStore = new SqliteFailureStore(_factory);
+        var failures = await failureStore.GetRecentAsync(10, CancellationToken.None);
+        await Assert.That(failures).Count().IsEqualTo(1);
+        await Assert.That(failures[0].StationId).IsEqualTo("station_a");
+        await Assert.That(failures[0].Category).IsEqualTo("Sensor detection");
+        await Assert.That(failures[0].Message).IsEqualTo("Sensor not detected on I2C bus");
+        await Assert.That(failures[0].ConsecutiveFailures).IsEqualTo(2);
+
+        await statusStore.UpsertAsync(
+            new SensorStatus(
+                "station_a",
+                "serial123",
+                0x76,
+                missingAt.AddSeconds(1),
+                missingAt.AddSeconds(1),
+                null,
+                null,
+                0,
+                SensorState.Healthy
+            ),
+            CancellationToken.None
+        );
+        var recoveredStatuses = await statusStore.GetAllAsync(CancellationToken.None);
+        await Assert.That(recoveredStatuses[0].State).IsEqualTo(SensorState.Healthy);
+        await Assert.That(recoveredStatuses[0].LastErrorUtc).IsNull();
+        await Assert.That(recoveredStatuses[0].LastError).IsNull();
+
+        var queriedFailures = await failureStore.QueryAsync(
+            "station_a",
+            missingAt.AddMinutes(-1),
+            missingAt.AddMinutes(1),
+            10,
+            CancellationToken.None
+        );
+        await Assert.That(queriedFailures).Count().IsEqualTo(1);
+        await Assert.That(queriedFailures[0].I2cAddress).IsEqualTo((byte)0x76);
+
         // 5. Test Retention Worker
         var workerOptions = Options.Create(
             new StorageOptions { ConnectionString = $"Data Source={_dbPath}", RetentionDays = 30 }
@@ -169,5 +231,129 @@ public class SqliteStorageTests : IDisposable
         );
         await Assert.That(cleanupMethod).IsNotNull();
         cleanupMethod!.Invoke(worker, null);
+    }
+
+    [Test]
+    public async Task AlertQueryAsync_ShouldFilterByStationAndRange(CancellationToken cancellationToken)
+    {
+        await _initializer.InitializeAsync(cancellationToken);
+        var alertStore = new SqliteAlertStore(_factory);
+        var now = DateTimeOffset.UtcNow;
+
+        await alertStore.AppendAsync(
+            new AlertEvent(0, "station_a", now.AddMinutes(-5), AlertSeverity.Warning, "RecentRule", "recent", 1, 2),
+            cancellationToken
+        );
+        await alertStore.AppendAsync(
+            new AlertEvent(
+                0,
+                "station_b",
+                now.AddMinutes(-4),
+                AlertSeverity.Critical,
+                "OtherStationRule",
+                "other",
+                3,
+                4
+            ),
+            cancellationToken
+        );
+        await alertStore.AppendAsync(
+            new AlertEvent(0, "station_a", now.AddDays(-2), AlertSeverity.Info, "OldRule", "old", null, null),
+            cancellationToken
+        );
+
+        var stationAlerts = await alertStore.QueryAsync(
+            "station_a",
+            now.AddHours(-1),
+            now.AddMinutes(1),
+            10,
+            cancellationToken
+        );
+
+        await Assert.That(stationAlerts).Count().IsEqualTo(1);
+        await Assert.That(stationAlerts[0].RuleName).IsEqualTo("RecentRule");
+
+        var allRecentAlerts = await alertStore.QueryAsync(
+            null,
+            now.AddHours(-1),
+            now.AddMinutes(1),
+            10,
+            cancellationToken
+        );
+
+        await Assert.That(allRecentAlerts).Count().IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Settings_ShouldPersistAndLoadRuntimeValues(CancellationToken cancellationToken)
+    {
+        await _initializer.InitializeAsync(cancellationToken);
+        var startupOptions = Options.Create(
+            new MeteoStationOptions
+            {
+                Acquisition = new AcquisitionOptions { DefaultPeriodMs = 2_000, DefaultI2cFrequencyKHz = 100 },
+                Rules = new RuleOptions { FrostWarningC = 1.0, HighHumidityPercent = 70.0 },
+                Ui = new UiOptions { StatusSnapshotSeconds = 5, ChartSnapshotSeconds = 1 },
+                Adapters =
+                [
+                    new AdapterOptions
+                    {
+                        Name = "inside",
+                        Serial = "abc",
+                        Sensors =
+                        [
+                            new SensorOptions
+                            {
+                                StationId = "inside",
+                                Location = "lab",
+                                Address = "0x76",
+                            },
+                        ],
+                    },
+                ],
+            }
+        );
+        var settings = new SqliteMeteoStationSettings(_factory, _initializer, startupOptions);
+
+        await settings.ApplyAsync(
+            new MeteoStationRuntimeSettings
+            {
+                Acquisition = new AcquisitionOptions { DefaultPeriodMs = 5_000, DefaultI2cFrequencyKHz = 400 },
+                Rules = new RuleOptions { FrostWarningC = 3.5, HighHumidityPercent = 82.0 },
+                Ui = new UiOptions { StatusSnapshotSeconds = 2, ChartSnapshotSeconds = 1 },
+                Adapters =
+                [
+                    new RuntimeAdapterSettings
+                    {
+                        Name = "inside",
+                        Serial = "abc",
+                        I2cFrequencyKHz = 400,
+                        PeriodMs = 1_500,
+                    },
+                ],
+            },
+            cancellationToken
+        );
+
+        var reloadedSettings = new SqliteMeteoStationSettings(_factory, _initializer, startupOptions);
+        await reloadedSettings.InitializeAsync(cancellationToken);
+        var current = reloadedSettings.Current;
+
+        await Assert.That(current.Acquisition.DefaultPeriodMs).IsEqualTo(5_000);
+        await Assert.That(current.Rules.FrostWarningC).IsEqualTo(3.5);
+        await Assert.That(current.Ui.StatusSnapshotSeconds).IsEqualTo(2);
+        await Assert.That(current.Ui.ChartSnapshotSeconds).IsEqualTo(1);
+        await Assert.That(current.Adapters).Count().IsEqualTo(1);
+        await Assert.That(current.Adapters[0].I2cFrequencyKHz).IsEqualTo<uint?>(400);
+        await Assert.That(current.Adapters[0].PeriodMs).IsEqualTo<int?>(1_500);
+
+        current.Acquisition.DefaultPeriodMs = 1;
+        current.Ui.StatusSnapshotSeconds = 1;
+        current.Adapters[0].PeriodMs = 2;
+        var protectedSnapshot = reloadedSettings.Current;
+
+        await Assert.That(protectedSnapshot.Acquisition.DefaultPeriodMs).IsEqualTo(5_000);
+        await Assert.That(protectedSnapshot.Ui.StatusSnapshotSeconds).IsEqualTo(2);
+        await Assert.That(protectedSnapshot.Adapters[0].PeriodMs).IsEqualTo<int?>(1_500);
     }
 }

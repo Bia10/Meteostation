@@ -18,6 +18,8 @@ public sealed class SqliteAlertStore : IAlertStore
 
     public ValueTask AppendAsync(AlertEvent alert, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         using var connection = _factory.Create();
         connection.OpenAndConfigure();
         using var command = connection.CreateCommand(
@@ -46,6 +48,8 @@ VALUES ($station_id, $observed_at_utc, $severity, $rule_name, $message, $value, 
 
     public ValueTask<AlertEvent[]> GetRecentAsync(int limit, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         using var connection = _factory.Create();
         connection.OpenAndConfigure();
         using var command = connection.CreateCommand(
@@ -75,6 +79,65 @@ LIMIT $limit;
                 )
             );
         }
+        return ValueTask.FromResult<AlertEvent[]>([.. alerts]);
+    }
+
+    public ValueTask<AlertEvent[]> QueryAsync(
+        string? stationId,
+        DateTimeOffset fromUtc,
+        DateTimeOffset toUtc,
+        int limit,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var connection = _factory.Create();
+        connection.OpenAndConfigure();
+        using var command = connection.CreateCommand(
+            stationId is null
+                ? """
+SELECT id, station_id, observed_at_utc, severity, rule_name, message, value, threshold
+FROM alert_events
+WHERE observed_at_utc >= $from AND observed_at_utc <= $to
+ORDER BY observed_at_utc DESC
+LIMIT $limit;
+"""
+                : """
+SELECT id, station_id, observed_at_utc, severity, rule_name, message, value, threshold
+FROM alert_events
+WHERE station_id = $station_id AND observed_at_utc >= $from AND observed_at_utc <= $to
+ORDER BY observed_at_utc DESC
+LIMIT $limit;
+"""
+        );
+        if (stationId is not null)
+        {
+            command.Parameters.Add("$station_id", stationId);
+        }
+        command.Parameters.Add("$from", fromUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.Add("$to", toUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.Add("$limit", limit);
+
+        List<AlertEvent> alerts = new(limit);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            alerts.Add(
+                new AlertEvent(
+                    reader.GetInt64(0),
+                    reader.GetPooledString(1, _pool),
+                    reader.GetDateTimeOffset(2),
+                    EnumStringCache.ParseAlertSeverity(reader.GetPooledString(3, _pool)),
+                    reader.GetPooledString(4, _pool),
+                    reader.GetPooledString(5, _pool),
+                    reader.GetColumnType(6) == SqliteType.Null ? null : reader.GetDouble(6),
+                    reader.GetColumnType(7) == SqliteType.Null ? null : reader.GetDouble(7)
+                )
+            );
+        }
+
         return ValueTask.FromResult<AlertEvent[]>([.. alerts]);
     }
 }

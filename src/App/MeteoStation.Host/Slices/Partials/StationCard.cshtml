@@ -1,19 +1,46 @@
 @inherits RazorSlice<StationLatestView>
 
-<article class="station-card @MeteoFormatter.CssForQuality(Model.Quality)">
-    <h2>@Model.StationId</h2>
-    <p>@Model.Location</p>
-    <dl>
-        <dt>Temperature</dt><dd>@MeteoFormatter.Format(Model.TemperatureC, Model.Fields.HasFlag(ReadingFieldFlags.Temperature), "0.00") °C</dd>
-        <dt>Humidity</dt><dd>@MeteoFormatter.Format(Model.HumidityPercent, Model.Fields.HasFlag(ReadingFieldFlags.Humidity), "0.00") %</dd>
-        <dt>Pressure</dt><dd>@MeteoFormatter.Format(Model.PressureHPa, Model.Fields.HasFlag(ReadingFieldFlags.Pressure), "0.00") hPa</dd>
-        <dt>Gas resistance</dt><dd>@MeteoFormatter.Format(Model.GasResistanceOhms, Model.Fields.HasFlag(ReadingFieldFlags.GasResistance), "0") Ω</dd>
-        <dt>Gas score</dt><dd>@MeteoFormatter.Format(Model.GasScorePercent, Model.Fields.HasFlag(ReadingFieldFlags.GasResistance | ReadingFieldFlags.Humidity), "0.0") %</dd>
-        <dt>Dew point</dt><dd>@MeteoFormatter.Format(Model.DewPointC, Model.Fields.HasFlag(ReadingFieldFlags.Temperature | ReadingFieldFlags.Humidity), "0.00") °C</dd>
-    </dl>
-    @if (Model.IsWarmup)
-    {
-        <p class="status-warn">Gas sensor warming up</p>
-    }
-    <a href="/stations/@Model.StationId">Details</a>
+@{
+    var displayStatus = MeteoFormatter.Bme680StateLabel(Model.LiveStatusClass, Model.IsWarmup);
+    var displayStatusClass = MeteoFormatter.Bme680StateClass(Model.LiveStatusClass, Model.IsWarmup);
+}
+
+<article class="station-card @MeteoFormatter.CssForStationStatus(Model.LiveStatusClass, Model.Quality)">
+    <header class="station-card-header">
+        <div>
+            <span class="station-status is-@displayStatusClass">@displayStatus</span>
+            <h2>@Model.StationId</h2>
+        </div>
+        <a class="station-card-action" href="/stations/@Uri.EscapeDataString(Model.StationId)">Details</a>
+    </header>
+
+    <section class="station-card-vitals" aria-label="Station vitals">
+        <div>
+            <span>Temperature</span>
+            <strong>@MeteoFormatter.Format(Model.TemperatureC, Model.Fields.HasFlag(ReadingFieldFlags.Temperature), "0.00") °C</strong>
+        </div>
+        <div>
+            <span>Humidity</span>
+            <strong>@MeteoFormatter.Format(Model.HumidityPercent, Model.Fields.HasFlag(ReadingFieldFlags.Humidity), "0.00") %</strong>
+        </div>
+        <div>
+            <span>Pressure</span>
+            <strong>@MeteoFormatter.Format(Model.PressureHPa, Model.Fields.HasFlag(ReadingFieldFlags.Pressure), "0.00") hPa</strong>
+        </div>
+        <div>
+            <span>IAQ</span>
+            <strong>@MeteoFormatter.Format(Model.Meterology.EstimatedIaqIndex, "0.0")</strong>
+        </div>
+    </section>
+
+    <footer class="station-card-footer">
+        <div>
+            <span>Observed</span>
+            <time>@Model.ObservedAtUtc.ToString("HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)</time>
+        </div>
+        <div>
+            <span>Adapter</span>
+            <strong>@Model.AdapterSerial</strong>
+        </div>
+    </footer>
 </article>

@@ -9,4 +9,5 @@ public interface IAdapterDevice : IDisposable
     string Description { get; }
     I2cDevice CreateI2cDevice(I2cConnectionSettings settings);
     uint I2cBusFrequencyKbps { get; set; }
+    void ResetController();
 }

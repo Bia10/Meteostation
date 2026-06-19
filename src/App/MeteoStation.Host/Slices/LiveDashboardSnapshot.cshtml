@@ -1,0 +1,315 @@
+@inherits RazorSlice<DashboardView>
+
+@{
+    int latestStationIndex = -1;
+    int attentionSensorCount = 0;
+    int warmupSensorCount = 0;
+
+    for (int stationIndex = 0; stationIndex < Model.Stations.Length; stationIndex++)
+    {
+        if (
+            latestStationIndex < 0
+            || Model.Stations[stationIndex].ObservedAtUtc > Model.Stations[latestStationIndex].ObservedAtUtc
+        )
+        {
+            latestStationIndex = stationIndex;
+        }
+    }
+
+    for (int adapterIndex = 0; adapterIndex < Model.Adapters.Length; adapterIndex++)
+    {
+        var sensors = Model.Adapters[adapterIndex].Sensors;
+        for (int sensorIndex = 0; sensorIndex < sensors.Length; sensorIndex++)
+        {
+            if (sensors[sensorIndex].StatusClass is "offline" or "missing" or "stale" or "degraded")
+            {
+                attentionSensorCount++;
+            }
+            else if (sensors[sensorIndex].StatusClass is "warmup")
+            {
+                warmupSensorCount++;
+            }
+        }
+    }
+}
+
+<section class="live-dashboard-snapshot live-snapshot" aria-label="Live dashboard">
+    <section class="dashboard-command-strip" aria-label="Live operations summary">
+        <article class="dashboard-command-card dashboard-command-card-@FleetTone(attentionSensorCount, warmupSensorCount)">
+            <span>Fleet state</span>
+            <strong>@FleetLabel(attentionSensorCount, warmupSensorCount)</strong>
+            <small>@Model.HealthySensorCount.ToString(CultureInfo.InvariantCulture) of @Model.ConfiguredSensorCount.ToString(CultureInfo.InvariantCulture) sensors reporting</small>
+        </article>
+        <article class="dashboard-command-card">
+            <span>Latest sample</span>
+            @if (latestStationIndex < 0)
+            {
+                <strong>Waiting</strong>
+                <small>No station readings yet</small>
+            }
+            else
+            {
+                var latestStation = Model.Stations[latestStationIndex];
+                <strong>@FormatAge(Model.GeneratedAtUtc, latestStation.ObservedAtUtc)</strong>
+                <small>@latestStation.StationId</small>
+            }
+        </article>
+        <article class="dashboard-command-card">
+            <span>Air quality</span>
+            @if (latestStationIndex < 0)
+            {
+                <strong>n/a</strong>
+                <small>No IAQ estimate yet</small>
+            }
+            else
+            {
+                var latestStation = Model.Stations[latestStationIndex];
+                <strong>@(latestStation.Meterology.AirQualityCategory ?? "n/a")</strong>
+                <small>IAQ @MeteoFormatter.Format(latestStation.Meterology.EstimatedIaqIndex, "0.0")</small>
+            }
+        </article>
+        <article class="dashboard-command-card">
+            <span>Attention</span>
+            <strong>@attentionSensorCount.ToString(CultureInfo.InvariantCulture)</strong>
+            <small>@AttentionLabel(attentionSensorCount, warmupSensorCount)</small>
+        </article>
+    </section>
+
+    <section class="topology-overview" aria-label="Host and fleet status">
+        <article class="topology-host-card">
+            <div>
+                <span class="topology-eyebrow">Host</span>
+                <h2>@Model.Host.MachineName</h2>
+            </div>
+            <dl class="topology-stat-list">
+                <div>
+                    <dt>Process</dt>
+                    <dd>@Model.Host.ProcessId.ToString(CultureInfo.InvariantCulture)</dd>
+                </div>
+                <div>
+                    <dt>OS</dt>
+                    <dd>@Model.Host.OperatingSystem</dd>
+                </div>
+            </dl>
+        </article>
+
+        <article class="topology-summary-card">
+            <span class="topology-eyebrow">Adapters</span>
+            <strong>@Model.ActiveAdapterCount.ToString(CultureInfo.InvariantCulture) / @Model.AdapterCount.ToString(CultureInfo.InvariantCulture)</strong>
+        </article>
+
+        <article class="topology-summary-card">
+            <span class="topology-eyebrow">Sensors</span>
+            <strong>@Model.HealthySensorCount.ToString(CultureInfo.InvariantCulture) / @Model.ConfiguredSensorCount.ToString(CultureInfo.InvariantCulture)</strong>
+        </article>
+    </section>
+
+    <section class="topology-section" aria-label="Adapters and sensors">
+        <div class="section-heading">
+            <div>
+                <h2>Adapters and Sensors</h2>
+            </div>
+        </div>
+
+        @if (Model.Adapters.Length == 0)
+        {
+            <p class="empty-state">No adapters are configured.</p>
+        }
+        else
+        {
+            <div class="topology-adapter-grid">
+                @for (int adapterIndex = 0; adapterIndex < Model.Adapters.Length; adapterIndex++)
+                {
+                    var adapter = Model.Adapters[adapterIndex];
+                    var adapterClass = adapter.IsConnected ? "topology-adapter is-connected" : "topology-adapter is-offline";
+                    var reconnectClass = $"topology-reconnect-state is-{adapter.ReconnectState}";
+                    var i2cRate = I2cRuntimeLabel(adapter);
+                    var configuredI2cRate = adapter.I2cFrequencyKHz is uint configuredFrequencyKHz
+                        ? I2cModeLabel(configuredFrequencyKHz)
+                        : "Default";
+                    var period = adapter.PeriodMs is int periodMs
+                        ? $"Every {periodMs.ToString(CultureInfo.InvariantCulture)} ms"
+                        : "Default interval";
+
+                    <article class="@adapterClass">
+                        <header class="topology-adapter-header">
+                            <div>
+                                <span class="topology-eyebrow">@adapter.ConnectorKind</span>
+                                <h3>@adapter.Name</h3>
+                                <p>@adapter.Serial</p>
+                            </div>
+                            <div class="topology-adapter-actions">
+                                <span class="topology-state">@(adapter.IsConnected ? "active" : "offline")</span>
+                                @if (adapter.ReconnectState != "idle")
+                                {
+                                    <span class="@reconnectClass">@adapter.ReconnectLabel</span>
+                                }
+                                <form method="post" action="/adapters/@Uri.EscapeDataString(adapter.Serial)/reconnect?returnUrl=/live/command-complete" target="live-command-sink">
+                                    <button type="submit">Force reconnect</button>
+                                </form>
+                            </div>
+                        </header>
+
+                        <dl class="topology-stat-list">
+                            <div>
+                                <dt>Sensors</dt>
+                                <dd>@adapter.ReportingSensorCount.ToString(CultureInfo.InvariantCulture) / @adapter.Sensors.Length.ToString(CultureInfo.InvariantCulture)</dd>
+                            </div>
+                            <div>
+                                <dt>I2C bus mode</dt>
+                                <dd>
+                                    @i2cRate
+                                    @if (
+                                        adapter.ActiveI2cFrequencyKHz is uint activeFrequencyKHz
+                                        && adapter.I2cFrequencyKHz is uint configuredActiveFrequencyKHz
+                                        && activeFrequencyKHz != configuredActiveFrequencyKHz
+                                    )
+                                    {
+                                        <small>Configured @configuredI2cRate</small>
+                                    }
+                                </dd>
+                            </div>
+                            <div>
+                                <dt>Sensor poll</dt>
+                                <dd>@period</dd>
+                            </div>
+                        </dl>
+
+                        @if (adapter.Sensors.Length == 0)
+                        {
+                            <p class="empty-state compact">No sensors assigned.</p>
+                        }
+                        else
+                        {
+                            <div class="topology-sensor-list">
+                                @for (int sensorIndex = 0; sensorIndex < adapter.Sensors.Length; sensorIndex++)
+                                {
+                                    var sensor = adapter.Sensors[sensorIndex];
+                                    var sensorClass = $"topology-sensor is-{sensor.StatusClass}";
+                                    var lastSample = sensor.LastObservedAtUtc?.ToString("HH:mm:ss 'UTC'", CultureInfo.InvariantCulture) ?? "never";
+                                    var lastPoll = sensor.LastSeenUtc?.ToString("HH:mm:ss 'UTC'", CultureInfo.InvariantCulture) ?? "never";
+                                    var lastSuccess = sensor.LastSuccessUtc?.ToString("HH:mm:ss 'UTC'", CultureInfo.InvariantCulture) ?? "never";
+                                    var lastErrorAt = sensor.LastErrorUtc?.ToString("HH:mm:ss 'UTC'", CultureInfo.InvariantCulture) ?? "none";
+                                    var offlineReason = string.IsNullOrWhiteSpace(sensor.LastError)
+                                        ? "No error message has been recorded for the current state."
+                                        : sensor.LastError;
+                                    var showReason = sensor.StatusClass is "offline" or "missing" or "stale" or "degraded";
+
+                                    <article class="@sensorClass">
+                                        <header>
+                                            <div>
+                                                <span>@sensor.Kind</span>
+                                                <h4><a href="/stations/@Uri.EscapeDataString(sensor.StationId)">@sensor.StationId</a></h4>
+                                            </div>
+                                            <span>@sensor.StatusLabel</span>
+                                        </header>
+                                        <dl class="topology-sensor-metrics">
+                                            <div>
+                                                <dt>Temp</dt>
+                                                <dd>@MeteoFormatter.Format(sensor.TemperatureC, "0.00") °C</dd>
+                                            </div>
+                                            <div>
+                                                <dt>RH</dt>
+                                                <dd>@MeteoFormatter.Format(sensor.HumidityPercent, "0.00") %</dd>
+                                            </div>
+                                            <div>
+                                                <dt>Pressure</dt>
+                                                <dd>@MeteoFormatter.Format(sensor.PressureHPa, "0.00") hPa</dd>
+                                            </div>
+                                            <div>
+                                                <dt>Last</dt>
+                                                <dd>@lastSample</dd>
+                                            </div>
+                                        </dl>
+                                        <dl class="topology-diagnostic-list">
+                                            <div>
+                                                <dt>I2C address</dt>
+                                                <dd>@sensor.I2cAddressLabel</dd>
+                                            </div>
+                                            <div>
+                                                <dt>Last poll</dt>
+                                                <dd>@lastPoll</dd>
+                                            </div>
+                                            <div>
+                                                <dt>Last success</dt>
+                                                <dd>@lastSuccess</dd>
+                                            </div>
+                                            <div>
+                                                <dt>Last error</dt>
+                                                <dd>@lastErrorAt</dd>
+                                            </div>
+                                            <div>
+                                                <dt>Failures</dt>
+                                                <dd>@sensor.ConsecutiveFailures.ToString(CultureInfo.InvariantCulture) consecutive</dd>
+                                            </div>
+                                        </dl>
+                                        @if (showReason)
+                                        {
+                                            <p class="topology-sensor-error"><strong>Current reason:</strong> @offlineReason</p>
+                                        }
+                                    </article>
+                                }
+                            </div>
+                        }
+                    </article>
+                }
+            </div>
+        }
+    </section>
+</section>
+
+@functions {
+    private static string I2cModeLabel(uint rate) =>
+        rate switch
+        {
+            100 => "Standard-mode (up to 100 kHz)",
+            400 => "Fast-mode (up to 400 kHz)",
+            1_000 => "Fast-mode Plus (up to 1000 kHz)",
+            3_400 => "High-speed mode (up to 3400 kHz)",
+            _ => $"Custom ({rate.ToString(CultureInfo.InvariantCulture)} kHz)",
+        };
+
+    private static string I2cRuntimeLabel(DashboardAdapterView adapter)
+    {
+        if (adapter.ActiveI2cFrequencyKHz is uint activeFrequencyKHz)
+        {
+            string activeLabel = I2cModeLabel(activeFrequencyKHz);
+            return adapter.I2cFrequencyKHz is uint configuredFrequencyKHz && activeFrequencyKHz != configuredFrequencyKHz
+                ? $"Active {activeLabel}"
+                : activeLabel;
+        }
+
+        return adapter.I2cFrequencyKHz is uint configuredOnlyFrequencyKHz
+            ? $"Configured {I2cModeLabel(configuredOnlyFrequencyKHz)}"
+            : "Default";
+    }
+
+    private static string FleetTone(int attentionSensorCount, int warmupSensorCount) =>
+        attentionSensorCount > 0 ? "warn" : warmupSensorCount > 0 ? "info" : "good";
+
+    private static string FleetLabel(int attentionSensorCount, int warmupSensorCount) =>
+        attentionSensorCount > 0 ? "Review" : warmupSensorCount > 0 ? "Warming" : "Nominal";
+
+    private static string AttentionLabel(int attentionSensorCount, int warmupSensorCount) =>
+        attentionSensorCount > 0
+            ? "Sensors need review"
+            : warmupSensorCount > 0
+                ? $"{warmupSensorCount.ToString(CultureInfo.InvariantCulture)} warming up"
+                : "No active sensor issues";
+
+
+    private static string FormatAge(DateTimeOffset generatedAtUtc, DateTimeOffset observedAtUtc)
+    {
+        TimeSpan age = generatedAtUtc - observedAtUtc;
+        if (age < TimeSpan.Zero)
+        {
+            age = TimeSpan.Zero;
+        }
+
+        return age.TotalMinutes < 1
+            ? $"{Math.Max(0, (int)age.TotalSeconds).ToString(CultureInfo.InvariantCulture)}s ago"
+            : age.TotalHours < 1
+                ? $"{((int)age.TotalMinutes).ToString(CultureInfo.InvariantCulture)}m ago"
+                : $"{age.TotalHours.ToString("0.0", CultureInfo.InvariantCulture)}h ago";
+    }
+}

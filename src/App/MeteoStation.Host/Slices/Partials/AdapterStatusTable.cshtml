@@ -1,24 +1,104 @@
 @inherits RazorSlice<AdapterStatusView[]>
 
-<table>
+<div class="table-scroll">
+<table class="data-table status-table adapter-status-table">
+<caption class="visually-hidden">Adapter connection status</caption>
 <thead>
     <tr>
-        <th>Adapter Name</th>
-        <th>Serial</th>
-        <th>Connected</th>
-        <th>Configured Sensors</th>
+        <th scope="col">Adapter Name</th>
+        <th scope="col">Serial</th>
+        <th scope="col">Connected</th>
+        <th scope="col">Reconnect</th>
+        <th scope="col">I²C Bus</th>
+        <th scope="col">Configured Sensors</th>
+        <th scope="col">Action</th>
     </tr>
 </thead>
 <tbody>
-@for (int i = 0; i < Model.Length; i++)
+@if (Model.Length == 0)
 {
-    var adapter = Model[i];
     <tr>
-        <td>@adapter.Name</td>
-        <td>@adapter.Serial</td>
-        <td>@(adapter.IsConnected ? "Yes" : "No")</td>
-        <td>@adapter.SensorsCount</td>
+        <td colspan="7">No adapters are configured.</td>
     </tr>
+}
+else
+{
+    for (int i = 0; i < Model.Length; i++)
+    {
+        var adapter = Model[i];
+        var configuredI2cRate = adapter.I2cFrequencyKHz is uint configuredFrequencyKHz
+            ? I2cModeLabel(configuredFrequencyKHz)
+            : "Default";
+            <tr>
+                <th scope="row">@adapter.Name</th>
+                <td>@adapter.Serial</td>
+                <td class="cell-status"><span class="sensor-state @(adapter.IsConnected ? "is-reporting" : "is-offline")">@(adapter.IsConnected ? "Connected" : "Offline")</span></td>
+                <td class="cell-status">
+                    @if (adapter.ReconnectState == "idle")
+                    {
+                        <span class="muted-value">None</span>
+                    }
+                    else
+                    {
+                        <span class="sensor-state @ReconnectStateClass(adapter.ReconnectState)">@adapter.ReconnectLabel</span>
+                    }
+                </td>
+                <td>
+                    @I2cRuntimeLabel(adapter)
+                    @if (
+                        adapter.ActiveI2cFrequencyKHz is uint activeFrequencyKHz
+                        && adapter.I2cFrequencyKHz is uint configuredActiveFrequencyKHz
+                        && activeFrequencyKHz != configuredActiveFrequencyKHz
+                    )
+                    {
+                        <small class="muted-value">Configured @configuredI2cRate</small>
+                    }
+                </td>
+                <td class="cell-numeric">@adapter.SensorsCount.ToString(CultureInfo.InvariantCulture)</td>
+                <td>
+                    <form class="table-action-form" method="post" action="/adapters/@Uri.EscapeDataString(adapter.Serial)/reconnect?returnUrl=/status">
+                    <button type="submit">Force reconnect</button>
+                </form>
+            </td>
+        </tr>
+    }
 }
 </tbody>
 </table>
+</div>
+
+@functions {
+    private static string ReconnectStateClass(string state) =>
+        state switch
+        {
+            "pending" => "is-warmup",
+            "succeeded" => "is-reporting",
+            "failed" => "is-offline",
+            _ => "is-stale",
+        };
+
+    private static string I2cModeLabel(uint rate) =>
+        rate switch
+        {
+            100 => "Standard-mode (100 kHz)",
+            400 => "Fast-mode (400 kHz)",
+            1_000 => "Fast-mode Plus (1000 kHz)",
+            3_400 => "High-speed mode (3400 kHz)",
+            _ => $"Custom ({rate.ToString(CultureInfo.InvariantCulture)} kHz)",
+        };
+
+    private static string I2cRuntimeLabel(AdapterStatusView adapter)
+    {
+        if (adapter.ActiveI2cFrequencyKHz is uint activeFrequencyKHz)
+        {
+            string activeLabel = I2cModeLabel(activeFrequencyKHz);
+            return adapter.I2cFrequencyKHz is uint configuredFrequencyKHz && activeFrequencyKHz != configuredFrequencyKHz
+                ? $"Active {activeLabel}"
+                : activeLabel;
+        }
+
+        return adapter.I2cFrequencyKHz is uint configuredOnlyFrequencyKHz
+            ? $"Configured {I2cModeLabel(configuredOnlyFrequencyKHz)}"
+            : "Default";
+    }
+}

@@ -46,6 +46,10 @@ public sealed class SensorHealthCheck : IHealthCheck
 
             return HealthCheckResult.Healthy("All active sensors are healthy.");
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             return HealthCheckResult.Unhealthy("Failed to retrieve sensor statuses.", ex);

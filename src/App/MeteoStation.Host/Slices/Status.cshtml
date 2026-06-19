@@ -1,28 +1,123 @@
 @inherits RazorSlice<StatusView>
 @implements IUsesLayout<Layout, LayoutView>
 
-<h2>Status</h2>
-<p class="status-msg"><strong>System Status:</strong> @Model.Message</p>
+<header class="page-header">
+    <h1 id="status-title">Status</h1>
+</header>
 
-<h3>Adapters</h3>
+@{
+    int connectedAdapters = 0;
+    int attentionSensors = 0;
+    int warmingSensors = 0;
+
+    for (int adapterIndex = 0; adapterIndex < Model.Adapters.Length; adapterIndex++)
+    {
+        if (Model.Adapters[adapterIndex].IsConnected)
+        {
+            connectedAdapters++;
+        }
+    }
+
+    for (int sensorIndex = 0; sensorIndex < Model.Sensors.Length; sensorIndex++)
+    {
+        if (Model.Sensors[sensorIndex].StatusClass is "offline" or "missing" or "stale" or "degraded")
+        {
+            attentionSensors++;
+        }
+        else if (Model.Sensors[sensorIndex].StatusClass is "warmup")
+        {
+            warmingSensors++;
+        }
+    }
+}
+
+<section class="status-overview" aria-label="System status summary">
+    <article class="status-overview-card">
+        <span>Host</span>
+        <strong>@Model.Message</strong>
+        <small>Generated @Model.GeneratedAtUtc.ToString("HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)</small>
+    </article>
+    <article class="status-overview-card">
+        <span>Adapters</span>
+        <strong>@connectedAdapters.ToString(CultureInfo.InvariantCulture) / @Model.Adapters.Length.ToString(CultureInfo.InvariantCulture)</strong>
+        <small>Connected</small>
+    </article>
+    <article class="status-overview-card status-overview-card-@AttentionTone(attentionSensors, warmingSensors)">
+        <span>Sensors</span>
+        <strong>@SensorSummary(attentionSensors, warmingSensors)</strong>
+        <small>@(attentionSensors == 0 ? "No active failures" : "Review active state")</small>
+    </article>
+</section>
+
+<h2>Adapters</h2>
 @(await RenderPartialAsync<AdapterStatusTable, AdapterStatusView[]>(Model.Adapters))
 
-<h3>Sensors</h3>
-<table>
-<thead><tr><th>Station</th><th>Location</th><th>I²C Address</th><th>Quality</th><th>Last Seen</th></tr></thead>
+<h2>Sensors</h2>
+<div class="table-scroll">
+<table class="data-table status-table sensor-status-table">
+<caption class="visually-hidden">Configured sensor status</caption>
+<thead><tr><th scope="col">Station</th><th scope="col">Adapter</th><th scope="col">I²C Address</th><th scope="col">State</th><th scope="col">Last Poll</th><th scope="col">Last Sample</th><th scope="col">Last Success</th><th scope="col">Error At</th><th scope="col">Error History</th><th scope="col">Failures</th></tr></thead>
 <tbody>
-@for (int i = 0; i < Model.Stations.Length; i++)
+@if (Model.Sensors.Length == 0)
 {
-    var station = Model.Stations[i];
     <tr>
-        <td><a href="/stations/@station.StationId">@station.StationId</a></td>
-        <td>@station.Location</td>
-        <td>0x@station.I2cAddress.ToString("X2", CultureInfo.InvariantCulture)</td>
-        <td>@station.Quality</td>
-        <td>@station.ObservedAtUtc.ToString("u", CultureInfo.InvariantCulture)</td>
+        <td colspan="10">No sensors are configured.</td>
     </tr>
+}
+else
+{
+    for (int i = 0; i < Model.Sensors.Length; i++)
+    {
+        var sensor = Model.Sensors[i];
+        var stateClass = $"sensor-state is-{sensor.StatusClass}";
+        var lastPoll = sensor.LastSeenUtc?.ToString("u", CultureInfo.InvariantCulture) ?? "never";
+        var lastSample = sensor.LastObservedAtUtc?.ToString("u", CultureInfo.InvariantCulture) ?? "never";
+        var lastSuccess = sensor.LastSuccessUtc?.ToString("u", CultureInfo.InvariantCulture) ?? "never";
+        var lastError = sensor.LastErrorUtc?.ToString("u", CultureInfo.InvariantCulture) ?? "none";
+        var hasError = !string.IsNullOrWhiteSpace(sensor.LastError);
+        var hasActiveProblem = sensor.StatusClass is "offline" or "missing" or "stale" or "degraded";
+        var errorCellClass = hasError
+            ? hasActiveProblem ? "status-error-cell is-current" : "status-error-cell is-previous"
+            : "status-error-cell is-empty";
+        var lastErrorMessage = hasError ? sensor.LastError : "none";
+        <tr>
+            <th scope="row"><a href="/stations/@Uri.EscapeDataString(sensor.StationId)">@sensor.StationId</a></th>
+            <td>@sensor.AdapterSerial</td>
+            <td>@sensor.I2cAddressLabel</td>
+            <td class="cell-status"><span class="@stateClass">@sensor.StatusLabel</span></td>
+            <td class="cell-time"><time>@lastPoll</time></td>
+            <td class="cell-time"><time>@lastSample</time></td>
+            <td class="cell-time"><time>@lastSuccess</time></td>
+            <td class="cell-time"><time>@lastError</time></td>
+            <td class="@errorCellClass">
+                @if (hasError)
+                {
+                    <span>@(hasActiveProblem ? "Current" : "Previous")</span>
+                    @lastErrorMessage
+                }
+                else
+                {
+                    <span class="muted-value">None</span>
+                }
+            </td>
+            <td class="cell-numeric">@sensor.ConsecutiveFailures.ToString(CultureInfo.InvariantCulture)</td>
+        </tr>
+    }
 }
 </tbody>
 </table>
+</div>
 
-@functions { public LayoutView LayoutModel => new("Status", Model.GeneratedAtUtc, 10); }
+@functions {
+    public LayoutView LayoutModel => new("Status", Model.GeneratedAtUtc, 10, "/status");
+
+    private static string AttentionTone(int attentionSensors, int warmingSensors) =>
+        attentionSensors > 0 ? "warn" : warmingSensors > 0 ? "info" : "good";
+
+    private static string SensorSummary(int attentionSensors, int warmingSensors) =>
+        attentionSensors > 0
+            ? $"{attentionSensors.ToString(CultureInfo.InvariantCulture)} need review"
+            : warmingSensors > 0
+                ? $"{warmingSensors.ToString(CultureInfo.InvariantCulture)} warming"
+                : "Nominal";
+}

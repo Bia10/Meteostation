@@ -48,7 +48,7 @@ public static class SqliteConnectionExtensions
     public static void OpenAndConfigure(this SqliteConnection connection)
     {
         connection.Open();
-        using var cmd = connection.CreateCommand("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;");
+        using var cmd = connection.CreateCommand("PRAGMA busy_timeout=5000;");
         cmd.ExecuteNonQuery();
     }
 }

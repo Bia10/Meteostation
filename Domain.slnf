@@ -4,8 +4,10 @@
     "projects": [
       "src/Core/MeteoStation.Abstractions/MeteoStation.Abstractions.csproj",
       "src/Config/MeteoStation.Configuration/MeteoStation.Configuration.csproj",
+      "src/Domain/MeteoStation.Meterology/MeteoStation.Meterology.csproj",
       "src/Domain/MeteoStation.Rules/MeteoStation.Rules.csproj",
       "src/Tests/MeteoStation.Configuration.Tests/MeteoStation.Configuration.Tests.csproj",
+      "src/Tests/MeteoStation.Meterology.Tests/MeteoStation.Meterology.Tests.csproj",
       "src/Tests/MeteoStation.Rules.Tests/MeteoStation.Rules.Tests.csproj"
     ]
   }

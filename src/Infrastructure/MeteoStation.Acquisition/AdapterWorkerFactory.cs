@@ -3,29 +3,28 @@ using MeteoStation.Abstractions.Storage;
 using MeteoStation.Configuration;
 using MeteoStation.Pipeline;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace MeteoStation.Acquisition;
 
 public sealed class AdapterWorkerFactory : IAdapterWorkerFactory
 {
-    private readonly IOptions<AcquisitionOptions> _acquisition;
-    private readonly TelemetryPipeline _pipeline;
+    private readonly IMeteoStationSettings _settings;
+    private readonly ITelemetryPipeline _pipeline;
     private readonly AdapterConcurrencyLimiter _limiter;
     private readonly IStatusStore _statusStore;
     private readonly IWeatherSensorFactory _sensorFactory;
     private readonly ILoggerFactory _loggerFactory;
 
     public AdapterWorkerFactory(
-        IOptions<AcquisitionOptions> acquisition,
-        TelemetryPipeline pipeline,
+        IMeteoStationSettings settings,
+        ITelemetryPipeline pipeline,
         AdapterConcurrencyLimiter limiter,
         IStatusStore statusStore,
         IWeatherSensorFactory sensorFactory,
         ILoggerFactory loggerFactory
     )
     {
-        _acquisition = acquisition;
+        _settings = settings;
         _pipeline = pipeline;
         _limiter = limiter;
         _statusStore = statusStore;
@@ -37,7 +36,7 @@ public sealed class AdapterWorkerFactory : IAdapterWorkerFactory
     {
         return new AdapterWorker(
             options,
-            _acquisition.Value,
+            MeteoStationRuntimeSettings.Clone(_settings.Current.Acquisition),
             device,
             _pipeline,
             _limiter,

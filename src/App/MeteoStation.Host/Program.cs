@@ -46,7 +46,7 @@ var bootstrapLogger = bootstrapLoggerFactory.CreateLogger("Program");
 
 try
 {
-    bootstrapLogger.LogInformation("Starting MeteoStation host initialization...");
+    bootstrapLogger.ZLogInformation($"Starting MeteoStation host initialization...");
 
     var builder = WebApplication.CreateSlimBuilder(args);
 
@@ -97,24 +97,28 @@ try
     var app = builder.Build();
 
     var logger = app.Services.GetRequiredService<ILogger<Program>>();
-    logger.LogInformation("MeteoStation configuration built successfully.");
+    logger.ZLogInformation($"MeteoStation configuration built successfully.");
 
     app.UseStaticFiles();
     app.MapDashboardEndpoints();
+    app.MapAdapterEndpoints();
     app.MapStationEndpoints();
     app.MapHistoryEndpoints();
     app.MapAlertEndpoints();
+    app.MapFailureEndpoints();
     app.MapStatusEndpoints();
+    app.MapSettingsEndpoints();
     app.MapExportEndpoints();
     app.MapChartEndpoints();
+    app.MapLiveEndpoints();
     app.MapHealthChecks("/health/live");
     app.MapHealthChecks("/health/ready");
 
-    logger.LogInformation("MeteoStation app is running...");
+    logger.ZLogInformation($"MeteoStation app is running...");
     app.Run();
 }
 catch (Exception ex)
 {
-    bootstrapLogger.LogCritical(ex, "Critical error during application startup.");
+    bootstrapLogger.ZLogCritical(ex, $"Critical error during application startup.");
     throw;
 }

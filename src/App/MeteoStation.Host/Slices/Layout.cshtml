@@ -7,22 +7,29 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     @if (Model.RefreshSeconds > 0)
     {
-        <meta http-equiv="refresh" content="@Model.RefreshSeconds">
+        var refreshContent = string.Create(
+            CultureInfo.InvariantCulture,
+            $"{Model.RefreshSeconds};url={Model.CurrentPath}"
+        );
+        <meta http-equiv="refresh" content="@refreshContent">
     }
-    <link rel="stylesheet" href="/site.css">
+    <link rel="stylesheet" href="/site.css?v=20260619-calm-live">
 </head>
 <body>
+<a class="skip-link" href="#content">Skip to content</a>
 <header class="site-header">
-    <h1>Wired Meteostation</h1>
-    <nav>
-        <a href="/">Dashboard</a>
-        <a href="/stations">Stations</a>
-        <a href="/history">History</a>
-        <a href="/alerts">Alerts</a>
-        <a href="/status">Status</a>
+    <a class="site-brand" href="/">Wired Meteostation</a>
+    <nav aria-label="Primary">
+        <a class="@ActiveClass("/")" aria-current="@CurrentAria("/")" href="/">Dashboard</a>
+        <a class="@ActiveClass("/stations")" aria-current="@CurrentAria("/stations")" href="/stations">Stations</a>
+        <a class="@ActiveClass("/history")" aria-current="@CurrentAria("/history")" href="/history">History</a>
+        <a class="@ActiveClass("/alerts")" aria-current="@CurrentAria("/alerts")" href="/alerts">Alerts</a>
+        <a class="@ActiveClass("/failures")" aria-current="@CurrentAria("/failures")" href="/failures">Failures</a>
+        <a class="@ActiveClass("/status")" aria-current="@CurrentAria("/status")" href="/status">Status</a>
+        <a class="@ActiveClass("/settings")" aria-current="@CurrentAria("/settings")" href="/settings">Settings</a>
     </nav>
 </header>
-<main>
+<main id="content" tabindex="-1">
     @await RenderBodyAsync()
 </main>
 <footer class="site-footer">
@@ -30,3 +37,9 @@
 </footer>
 </body>
 </html>
+
+@functions {
+    private string? ActiveClass(string path) => Model.CurrentPath == path ? "active" : null;
+
+    private string? CurrentAria(string path) => Model.CurrentPath == path ? "page" : null;
+}

@@ -1,20 +1,33 @@
 @inherits RazorSlice<StationLatestView[]>
 
-<table>
-<thead><tr><th>Time</th><th>Station</th><th>Temp</th><th>RH</th><th>Pressure</th><th>Gas</th><th>Quality</th></tr></thead>
+<div class="table-scroll">
+<table class="data-table reading-table">
+<caption class="visually-hidden">Weather readings</caption>
+<thead><tr><th scope="col">Time</th><th scope="col">Station</th><th scope="col">Temp</th><th scope="col">RH</th><th scope="col">Pressure</th><th scope="col">Gas</th><th scope="col">Quality</th></tr></thead>
 <tbody>
-@for (int i = 0; i < Model.Length; i++)
+@if (Model.Length == 0)
 {
-    var r = Model[i];
     <tr>
-        <td>@r.ObservedAtUtc.ToString("u", CultureInfo.InvariantCulture)</td>
-        <td>@r.StationId</td>
-        <td>@r.TemperatureC.ToString("0.00", CultureInfo.InvariantCulture)</td>
-        <td>@r.HumidityPercent.ToString("0.00", CultureInfo.InvariantCulture)</td>
-        <td>@r.PressureHPa.ToString("0.00", CultureInfo.InvariantCulture)</td>
-        <td>@r.GasResistanceOhms.ToString("0", CultureInfo.InvariantCulture)</td>
-        <td>@r.Quality</td>
+        <td colspan="7">No readings match the selected filters.</td>
     </tr>
+}
+else
+{
+    for (int i = 0; i < Model.Length; i++)
+    {
+        var r = Model[i];
+        var qualityClass = string.Create(CultureInfo.InvariantCulture, $"quality-{r.Quality.ToString().ToLowerInvariant()}");
+        <tr>
+            <th class="cell-time" scope="row"><time>@r.ObservedAtUtc.ToString("u", CultureInfo.InvariantCulture)</time></th>
+            <td><a href="/stations/@Uri.EscapeDataString(r.StationId)">@r.StationId</a></td>
+            <td class="cell-numeric">@MeteoFormatter.Format(r.TemperatureC, r.Fields.HasFlag(ReadingFieldFlags.Temperature), "0.00") °C</td>
+            <td class="cell-numeric">@MeteoFormatter.Format(r.HumidityPercent, r.Fields.HasFlag(ReadingFieldFlags.Humidity), "0.00") %</td>
+            <td class="cell-numeric">@MeteoFormatter.Format(r.PressureHPa, r.Fields.HasFlag(ReadingFieldFlags.Pressure), "0.00") hPa</td>
+            <td class="cell-numeric">@MeteoFormatter.Format(r.GasResistanceOhms, r.Fields.HasFlag(ReadingFieldFlags.GasResistance), "0") Ω</td>
+            <td><span class="quality-badge @qualityClass">@r.Quality</span></td>
+        </tr>
+    }
 }
 </tbody>
 </table>
+</div>

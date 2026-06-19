@@ -8,13 +8,16 @@ namespace MeteoStation.Hardware.Ft232h;
 
 public sealed class Ft232hAdapter : IAdapterDevice
 {
-    private readonly Ft232HDevice _device;
+    private readonly FtDevice _ftDevice;
+    private Ft232HDevice _device;
+    private uint _i2cBusFrequencyKbps = 400;
 
     public Ft232hAdapter(FtDevice device)
     {
+        _ftDevice = device;
         Serial = device.SerialNumber ?? string.Empty;
         Description = device.Description ?? string.Empty;
-        _device = new Ft232HDevice(device);
+        _device = new Ft232HDevice(_ftDevice);
     }
 
     public string Serial { get; }
@@ -27,8 +30,21 @@ public sealed class Ft232hAdapter : IAdapterDevice
 
     public uint I2cBusFrequencyKbps
     {
-        get => _device.I2cBusFrequencyKbps;
-        set => _device.I2cBusFrequencyKbps = value;
+        get => _i2cBusFrequencyKbps;
+        set
+        {
+            _i2cBusFrequencyKbps = value;
+            _device.I2cBusFrequencyKbps = value;
+        }
+    }
+
+    public void ResetController()
+    {
+        _device.Reset();
+        _device.Dispose();
+        Thread.Sleep(50);
+        _device = new Ft232HDevice(_ftDevice);
+        _device.I2cBusFrequencyKbps = _i2cBusFrequencyKbps;
     }
 
     public void Dispose() => _device.Dispose();

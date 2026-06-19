@@ -24,97 +24,117 @@ public sealed class Bme680Sensor : II2cWeatherSensor
 
     public SensorEndpoint Endpoint { get; }
 
-    public ValueTask InitializeAsync(CancellationToken cancellationToken)
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Open();
-        return ValueTask.CompletedTask;
+        await OpenAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public ValueTask ReinitializeAsync(CancellationToken cancellationToken)
+    public async ValueTask ReinitializeAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         DisposeSensor();
-        Open();
-        return ValueTask.CompletedTask;
+        await OpenAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public ValueTask<ValueResult<RawBme680Reading, SensorReadError>> ReadAsync(CancellationToken cancellationToken)
+    public async ValueTask<ValueResult<RawBme680Reading, SensorReadError>> ReadAsync(
+        CancellationToken cancellationToken
+    )
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         try
         {
-            if (_bme680 is null)
-            {
-                Open();
-            }
-
+            await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
             long start = Stopwatch.GetTimestamp();
             var reading = _bme680!.Read();
             double elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-
-            ReadingFieldFlags fields = ReadingFieldFlags.None;
-            double temperature = 0;
-            double humidity = 0;
-            double pressure = 0;
-            double gas = 0;
-
-            if (reading.Temperature.HasValue)
-            {
-                fields |= ReadingFieldFlags.Temperature;
-                temperature = reading.Temperature.Value.DegreesCelsius;
-            }
-
-            if (reading.Humidity.HasValue)
-            {
-                fields |= ReadingFieldFlags.Humidity;
-                humidity = reading.Humidity.Value.Percent;
-            }
-
-            if (reading.Pressure.HasValue)
-            {
-                fields |= ReadingFieldFlags.Pressure;
-                pressure = reading.Pressure.Value.Hectopascals;
-            }
-
-            if (reading.GasResistance.HasValue)
-            {
-                fields |= ReadingFieldFlags.GasResistance;
-                gas = reading.GasResistance.Value.Ohms;
-            }
-
-            var raw = new RawBme680Reading(
-                DateTimeOffset.UtcNow,
-                temperature,
-                humidity,
-                pressure,
-                gas,
-                fields,
-                elapsedMs
+            return ValueResult.Ok<RawBme680Reading, SensorReadError>(
+                new RawBme680Reading(
+                    DateTimeOffset.UtcNow,
+                    GetTemperatureC(reading.Temperature, out var fields),
+                    GetHumidityPercent(reading.Humidity, ref fields),
+                    GetPressureHPa(reading.Pressure, ref fields),
+                    GetGasOhms(reading.GasResistance, ref fields),
+                    fields,
+                    elapsedMs
+                )
             );
-            return ValueTask.FromResult(ValueResult.Ok<RawBme680Reading, SensorReadError>(raw));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (System.IO.IOException ioEx)
         {
-            return ValueTask.FromResult(
-                ValueResult.Error<RawBme680Reading, SensorReadError>(
-                    new SensorReadError(ioEx.Message, IsTransient: true)
-                )
+            return ValueResult.Error<RawBme680Reading, SensorReadError>(
+                new SensorReadError(ioEx.Message, IsTransient: true)
             );
         }
         catch (Exception ex)
         {
-            return ValueTask.FromResult(
-                ValueResult.Error<RawBme680Reading, SensorReadError>(
-                    new SensorReadError(ex.Message, IsTransient: false)
-                )
+            return ValueResult.Error<RawBme680Reading, SensorReadError>(
+                new SensorReadError(ex.Message, IsTransient: false)
             );
         }
     }
 
-    private void Open()
+    private async ValueTask EnsureOpenAsync(CancellationToken cancellationToken)
     {
+        if (_bme680 is null)
+        {
+            await OpenAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static double GetTemperatureC(Temperature? temperature, out ReadingFieldFlags fields)
+    {
+        fields = ReadingFieldFlags.None;
+        if (!temperature.HasValue)
+        {
+            return 0;
+        }
+
+        fields |= ReadingFieldFlags.Temperature;
+        return temperature.Value.DegreesCelsius;
+    }
+
+    private static double GetHumidityPercent(RelativeHumidity? humidity, ref ReadingFieldFlags fields)
+    {
+        if (!humidity.HasValue)
+        {
+            return 0;
+        }
+
+        fields |= ReadingFieldFlags.Humidity;
+        return humidity.Value.Percent;
+    }
+
+    private static double GetPressureHPa(Pressure? pressure, ref ReadingFieldFlags fields)
+    {
+        if (!pressure.HasValue)
+        {
+            return 0;
+        }
+
+        fields |= ReadingFieldFlags.Pressure;
+        return pressure.Value.Hectopascals;
+    }
+
+    private static double GetGasOhms(ElectricResistance? gasResistance, ref ReadingFieldFlags fields)
+    {
+        if (!gasResistance.HasValue)
+        {
+            return 0;
+        }
+
+        fields |= ReadingFieldFlags.GasResistance;
+        return gasResistance.Value.Ohms;
+    }
+
+    private async ValueTask OpenAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         DisposeSensor();
 
         I2cDevice? i2c = null;
@@ -124,7 +144,7 @@ public sealed class Bme680Sensor : II2cWeatherSensor
             i2c = _adapter.CreateI2cDevice(new I2cConnectionSettings(0, Endpoint.I2cAddress));
             bme680 = new Bme680(i2c, Temperature.FromDegreesCelsius(20));
             bme680.Reset();
-            Thread.Sleep(20);
+            await Task.Delay(20, cancellationToken).ConfigureAwait(false);
             bme680.HeaterIsEnabled = true;
             bme680.GasConversionIsEnabled = true;
 

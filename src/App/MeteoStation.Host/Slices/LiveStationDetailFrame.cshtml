@@ -1,0 +1,440 @@
+@inherits RazorSlice<LiveStationDetailFrameView>
+
+@{
+    var view = Model.Station;
+    var station = view.Latest;
+    var stationPath = $"/stations/{Uri.EscapeDataString(view.StationId)}";
+    var stationQuery = Uri.EscapeDataString(station.StationId);
+    var rangeQuery = Uri.EscapeDataString(view.Range);
+    var stationState = MeteoFormatter.Bme680StateLabel(station.LiveStatusClass, station.IsWarmup);
+    var stationStateClass = MeteoFormatter.Bme680StateClass(station.LiveStatusClass, station.IsWarmup);
+    var i2cAddress = MeteoFormatter.FormatI2cAddress(station.I2cAddress);
+    var rangeOptions = new (string Value, string Label)[]
+    {
+        ("1h", "1h"),
+        ("24h", "24h"),
+        ("7d", "7d"),
+    };
+    var readingPreviewCount = Math.Min(view.Readings.Length, 6);
+    double? gasBaselineOhms = station.Meterology.GasBaselineRatio is > 0.0
+        ? station.GasResistanceOhms / station.Meterology.GasBaselineRatio.Value
+        : null;
+    double? weightedGasContributionPercent = station.Meterology.HumidityCompensatedGasScorePercent is double directGasScore
+        ? directGasScore * 0.75
+        : null;
+    double? weightedHumidityContributionPercent =
+        station.Meterology.GasScorePercent is double gasScorePercent
+        && weightedGasContributionPercent is double gasContributionPercent
+            ? Math.Clamp(gasScorePercent - gasContributionPercent, 0.0, 25.0)
+            : null;
+    double? iaqFormulaValue = station.Meterology.GasScorePercent is double formulaGasScorePercent
+        ? (100.0 - formulaGasScorePercent) * 5.0
+        : null;
+}
+
+<section class="station-detail-shell" aria-label="Station analysis">
+    <article class="station-detail-card station-page-card @MeteoFormatter.CssForQuality(station.Quality)">
+        <header class="station-hero">
+            <div class="station-identity">
+                <span class="station-status is-@stationStateClass">@stationState</span>
+                <h1>Station @view.StationId</h1>
+            </div>
+            <dl class="station-meta">
+                <div>
+                    <dt>Observed</dt>
+                    <dd>@station.ObservedAtUtc.ToString("u", CultureInfo.InvariantCulture)</dd>
+                </div>
+                <div>
+                    <dt>Adapter</dt>
+                    <dd>@station.AdapterSerial</dd>
+                </div>
+                <div>
+                    <dt>I2C</dt>
+                    <dd>@i2cAddress</dd>
+                </div>
+                <div>
+                    <dt>Range</dt>
+                    <dd>@view.Range</dd>
+                </div>
+            </dl>
+        </header>
+
+        <section class="station-vitals" aria-label="Current station vitals">
+            <article class="vital-card vital-heat">
+                <span>Temperature</span>
+                <strong>@MeteoFormatter.Format(station.TemperatureC, station.Fields.HasFlag(ReadingFieldFlags.Temperature), "0.00") °C</strong>
+            </article>
+            <article class="vital-card vital-water">
+                <span>Humidity</span>
+                <strong>@MeteoFormatter.Format(station.HumidityPercent, station.Fields.HasFlag(ReadingFieldFlags.Humidity), "0.00") %</strong>
+            </article>
+            <article class="vital-card vital-sky">
+                <span>Pressure</span>
+                <strong>@MeteoFormatter.Format(station.PressureHPa, station.Fields.HasFlag(ReadingFieldFlags.Pressure), "0.00") hPa</strong>
+            </article>
+            <article class="vital-card vital-leaf">
+                <span>Air Quality</span>
+                <strong>@(station.Meterology.AirQualityCategory ?? "n/a")</strong>
+            </article>
+        </section>
+
+        <section class="station-tabs station-link-tabs" aria-label="Station sections">
+            <nav class="station-tab-list" aria-label="Station sections">
+                <a class="@TabClass("charts")" aria-current="@TabCurrent("charts")" href="@TabHref(stationPath, view, "charts")">Charts</a>
+                <a class="@TabClass("details")" aria-current="@TabCurrent("details")" href="@TabHref(stationPath, view, "details")">Details</a>
+                <a class="@TabClass("moisture")" aria-current="@TabCurrent("moisture")" href="@TabHref(stationPath, view, "moisture")">Moist Air</a>
+                <a class="@TabClass("atmosphere")" aria-current="@TabCurrent("atmosphere")" href="@TabHref(stationPath, view, "atmosphere")">Atmosphere</a>
+                <a class="@TabClass("air")" aria-current="@TabCurrent("air")" href="@TabHref(stationPath, view, "air")">Air Quality</a>
+                <a class="@TabClass("analytics")" aria-current="@TabCurrent("analytics")" href="@TabHref(stationPath, view, "analytics")">Analytics</a>
+            </nav>
+
+            <div class="station-tab-panels">
+                @switch (view.ActiveTab)
+                {
+                    case "details":
+                        <section class="station-tab-panel is-active" aria-label="Details">
+                            <div class="metric-section-grid">
+                                <section class="metric-section">
+                                    <h3>Current Readings</h3>
+                                    <dl class="station-value-grid">
+                                        <div><dt>Temperature</dt><dd>@MeteoFormatter.Format(station.TemperatureC, station.Fields.HasFlag(ReadingFieldFlags.Temperature), "0.00") °C</dd></div>
+                                        <div><dt>Humidity</dt><dd>@MeteoFormatter.Format(station.HumidityPercent, station.Fields.HasFlag(ReadingFieldFlags.Humidity), "0.00") %</dd></div>
+                                        <div><dt>Pressure</dt><dd>@MeteoFormatter.Format(station.PressureHPa, station.Fields.HasFlag(ReadingFieldFlags.Pressure), "0.00") hPa</dd></div>
+                                        <div><dt>Gas Resistance</dt><dd>@MeteoFormatter.Format(station.GasResistanceOhms, station.Fields.HasFlag(ReadingFieldFlags.GasResistance), "0") Ω</dd></div>
+                                        <div><dt>Elevation</dt><dd>@MeteoFormatter.Format(station.ElevationM, "0.00") m</dd></div>
+                                        <div><dt>Pressure Trend</dt><dd>@MeteoFormatter.Format(station.PressureTrendHPa1h, "0.000") hPa/h</dd></div>
+                                    </dl>
+                                </section>
+
+                                <section class="metric-section">
+                                    <h3>Comfort</h3>
+                                    <dl class="station-value-grid">
+                                        <div><dt>Apparent Temperature</dt><dd>@MeteoFormatter.Format(station.Meterology.ApparentTemperatureC, "0.00") °C</dd></div>
+                                        <div><dt>Heat Index</dt><dd>@MeteoFormatter.Format(station.Meterology.HeatIndexC, "0.00") °C</dd></div>
+                                        <div><dt>Humidex</dt><dd>@MeteoFormatter.Format(station.Meterology.HumidexC, "0.00")</dd></div>
+                                        <div><dt>Dew-Point Comfort</dt><dd>@(station.Meterology.DewPointComfortClass ?? "n/a")</dd></div>
+                                        <div><dt>Indoor Zone</dt><dd>@(station.Meterology.IndoorComfortZone ?? "n/a")</dd></div>
+                                        <div><dt>Condensation Risk</dt><dd>@MeteoFormatter.Format(station.Meterology.CondensationRiskPercent, "0.0") %</dd></div>
+                                    </dl>
+                                </section>
+                            </div>
+                        </section>
+                        break;
+                    case "moisture":
+                        <section class="station-tab-panel is-active" aria-label="Moist air">
+                            <div class="metric-section-grid">
+                                <section class="metric-section">
+                                    <h3>Moist-Air State</h3>
+                                    <dl class="station-value-grid">
+                                        <div><dt>Dew Point</dt><dd>@MeteoFormatter.Format(station.Meterology.DewPointC, "0.00") °C</dd></div>
+                                        <div><dt>Frost Point</dt><dd>@MeteoFormatter.Format(station.Meterology.FrostPointC, "0.00") °C</dd></div>
+                                        <div><dt>Wet Bulb</dt><dd>@MeteoFormatter.Format(station.Meterology.WetBulbTemperatureC, "0.00") °C</dd></div>
+                                        <div><dt>Dew-Point Depression</dt><dd>@MeteoFormatter.Format(station.Meterology.DewPointDepressionC, "0.00") °C</dd></div>
+                                        <div><dt>Vapor Pressure Deficit</dt><dd>@MeteoFormatter.Format(station.Meterology.VaporPressureDeficitHPa, "0.000") hPa</dd></div>
+                                        <div><dt>Absolute Humidity</dt><dd>@MeteoFormatter.Format(station.Meterology.AbsoluteHumidityGM3, "0.000") g/m³</dd></div>
+                                    </dl>
+                                </section>
+
+                                <section class="metric-section">
+                                    <h3>Vapor Model</h3>
+                                    <dl class="station-value-grid">
+                                        <div><dt>Saturation Vapor Pressure</dt><dd>@MeteoFormatter.Format(station.Meterology.SaturationVaporPressureHPa, "0.000") hPa</dd></div>
+                                        <div><dt>Actual Vapor Pressure</dt><dd>@MeteoFormatter.Format(station.Meterology.ActualVaporPressureHPa, "0.000") hPa</dd></div>
+                                        <div><dt>Ice Saturation Pressure</dt><dd>@MeteoFormatter.Format(station.Meterology.SaturationVaporPressureOverIceHPa, "0.000") hPa</dd></div>
+                                        <div><dt>Mixing Ratio</dt><dd>@MeteoFormatter.Format(station.Meterology.MixingRatioGKg, "0.000") g/kg</dd></div>
+                                        <div><dt>Specific Humidity</dt><dd>@MeteoFormatter.Format(station.Meterology.SpecificHumidityGKg, "0.000") g/kg</dd></div>
+                                        <div><dt>Saturation Mixing Ratio</dt><dd>@MeteoFormatter.Format(station.Meterology.SaturationMixingRatioGKg, "0.000") g/kg</dd></div>
+                                    </dl>
+                                </section>
+                            </div>
+                        </section>
+                        break;
+                    case "atmosphere":
+                        <section class="station-tab-panel is-active" aria-label="Atmosphere">
+                            <div class="metric-section-grid">
+                                <section class="metric-section">
+                                    <h3>Pressure Model</h3>
+                                    <dl class="station-value-grid">
+                                        <div><dt>Sea-Level Pressure</dt><dd>@MeteoFormatter.Format(view.ContextMetrics.SeaLevelPressureHPa, "0.000") hPa</dd></div>
+                                        <div><dt>Pressure Tendency</dt><dd>@(view.ContextMetrics.PressureTendencyClass ?? "n/a")</dd></div>
+                                        <div><dt>Pressure Anomaly</dt><dd>@MeteoFormatter.Format(view.ContextMetrics.PressureAnomalyHPa, "0.000") hPa</dd></div>
+                                        <div><dt>Weather Nowcast</dt><dd>@(view.ContextMetrics.WeatherNowcast ?? "n/a")</dd></div>
+                                        <div><dt>Pressure Altitude</dt><dd>@MeteoFormatter.Format(station.Meterology.PressureAltitudeM, "0.00") m</dd></div>
+                                        <div><dt>Density Altitude</dt><dd>@MeteoFormatter.Format(station.Meterology.DensityAltitudeM, "0.00") m</dd></div>
+                                    </dl>
+                                </section>
+
+                                <section class="metric-section">
+                                    <h3>Thermodynamics</h3>
+                                    <dl class="station-value-grid">
+                                        <div><dt>Virtual Temperature</dt><dd>@MeteoFormatter.Format(station.Meterology.VirtualTemperatureC, "0.00") °C</dd></div>
+                                        <div><dt>Potential Temperature</dt><dd>@MeteoFormatter.Format(station.Meterology.PotentialTemperatureK, "0.00") K</dd></div>
+                                        <div><dt>Equivalent Potential Temperature</dt><dd>@MeteoFormatter.Format(station.Meterology.EquivalentPotentialTemperatureK, "0.00") K</dd></div>
+                                        <div><dt>Moist Static Energy</dt><dd>@MeteoFormatter.Format(view.ContextMetrics.MoistStaticEnergyKJKg, "0.000") kJ/kg</dd></div>
+                                        <div><dt>Relative Vertical Displacement</dt><dd>@MeteoFormatter.Format(view.ContextMetrics.RelativeVerticalDisplacementM, "0.000") m</dd></div>
+                                        <div><dt>Vertical Speed Proxy</dt><dd>@MeteoFormatter.Format(view.ContextMetrics.VerticalSpeedMps, "0.000000") m/s</dd></div>
+                                    </dl>
+                                </section>
+
+                                <section class="metric-section">
+                                    <h3>Transport</h3>
+                                    <dl class="station-value-grid">
+                                        <div><dt>Speed of Sound</dt><dd>@MeteoFormatter.Format(station.Meterology.SpeedOfSoundMps, "0.000") m/s</dd></div>
+                                        <div><dt>Dynamic Viscosity</dt><dd>@MeteoFormatter.Format(station.Meterology.DynamicViscosityPaS, "0.0000000E+0") Pa·s</dd></div>
+                                        <div><dt>Kinematic Viscosity</dt><dd>@MeteoFormatter.Format(station.Meterology.KinematicViscosityM2S, "0.0000000E+0") m²/s</dd></div>
+                                        <div><dt>Thermal Conductivity</dt><dd>@MeteoFormatter.Format(station.Meterology.ThermalConductivityWPerMK, "0.000000") W/m/K</dd></div>
+                                        <div><dt>Radio Refractivity</dt><dd>@MeteoFormatter.Format(station.Meterology.RadioRefractivityN, "0.000") N</dd></div>
+                                        <div><dt>Boiling Point</dt><dd>@MeteoFormatter.Format(station.Meterology.BoilingPointC, "0.00") °C</dd></div>
+                                    </dl>
+                                </section>
+                            </div>
+                        </section>
+                        break;
+                    case "air":
+                        <section class="station-tab-panel is-active" aria-label="Air quality">
+                            <section class="air-quality-explainer">
+                                <h3>Calculated From</h3>
+                                <p>
+                                    The category is an estimated IAQ value from BME680 gas resistance and humidity. Gas resistance is compared with the baseline, humidity is scored around the 40% comfort target, then the combined gas score is inverted onto a 0-500 index. It is not a direct particulate or CO2 measurement.
+                                </p>
+                                <dl class="station-value-grid">
+                                    <div><dt>Formula</dt><dd>IAQ = (100 - gas score) x 5</dd></div>
+                                    <div><dt>Current IAQ</dt><dd>@MeteoFormatter.Format(iaqFormulaValue, "0.0") index</dd></div>
+                                    <div><dt>Category</dt><dd>@(station.Meterology.AirQualityCategory ?? "n/a")</dd></div>
+                                    <div><dt>Gas Weight</dt><dd>75%</dd></div>
+                                    <div><dt>Humidity Weight</dt><dd>25%</dd></div>
+                                    <div><dt>Baseline</dt><dd>@MeteoFormatter.Format(gasBaselineOhms, "0") Ω</dd></div>
+                                    <div><dt>Gas Contribution</dt><dd>@MeteoFormatter.Format(weightedGasContributionPercent, "0.0") / 75</dd></div>
+                                    <div><dt>Humidity Contribution</dt><dd>@MeteoFormatter.Format(weightedHumidityContributionPercent, "0.0") / 25</dd></div>
+                                </dl>
+                                <p class="air-quality-thresholds">
+                                    Excellent 0-50 / Good 51-100 / Moderate 101-150 / Unhealthy 151-200 / Very Unhealthy above 200
+                                </p>
+                            </section>
+
+                            <div class="metric-section-grid">
+                                <section class="metric-section">
+                                    <h3>Gas Signal</h3>
+                                    <dl class="station-value-grid">
+                                        <div><dt>Gas Score</dt><dd>@MeteoFormatter.Format(station.Meterology.GasScorePercent, "0.0") %</dd></div>
+                                        <div><dt>Estimated IAQ</dt><dd>@MeteoFormatter.Format(station.Meterology.EstimatedIaqIndex, "0.0") index</dd></div>
+                                        <div><dt>Estimated eCO2</dt><dd>@MeteoFormatter.Format(station.Meterology.EstimatedEco2Ppm, "0.0") ppm</dd></div>
+                                        <div><dt>Estimated bVOC</dt><dd>@MeteoFormatter.Format(station.Meterology.EstimatedBvocPpm, "0.000") ppm</dd></div>
+                                        <div><dt>Gas Load</dt><dd>@MeteoFormatter.Format(station.Meterology.GasLoadPercent, "0.0") %</dd></div>
+                                        <div><dt>Gas Conductance</dt><dd>@MeteoFormatter.Format(station.Meterology.GasConductanceMicroSiemens, "0.000") µS</dd></div>
+                                    </dl>
+                                </section>
+
+                                <section class="metric-section">
+                                    <h3>Air Assessment</h3>
+                                    <dl class="station-value-grid">
+                                        <div><dt>Static IAQ</dt><dd>@MeteoFormatter.Format(view.AirQualityAssessment.Assessment.StaticIaqIndex, "0.0") index</dd></div>
+                                        <div><dt>IAQ Accuracy</dt><dd>@(view.AirQualityAssessment.Assessment.IaqAccuracyLevel?.ToString(CultureInfo.InvariantCulture) ?? "n/a")</dd></div>
+                                        <div><dt>Long-Term Baseline</dt><dd>@MeteoFormatter.Format(view.AirQualityAssessment.Assessment.LongTermGasBaselineOhms, "0") Ω</dd></div>
+                                        <div><dt>Drift-Compensated Score</dt><dd>@MeteoFormatter.Format(view.AirQualityAssessment.Assessment.DriftCompensatedGasScorePercent, "0.0") %</dd></div>
+                                        <div><dt>Gas Stabilization</dt><dd>@MeteoFormatter.Format(view.AirQualityAssessment.Assessment.GasStabilizationPercent, "0.0") %</dd></div>
+                                        <div><dt>Ventilation Effectiveness</dt><dd>@MeteoFormatter.Format(view.AirQualityAssessment.Assessment.VentilationEffectivenessPercent, "0.0") %</dd></div>
+                                    </dl>
+                                </section>
+
+                                <section class="metric-section">
+                                    <h3>Risk Signals</h3>
+                                    <dl class="station-value-grid">
+                                        <div><dt>VOC Exposure Area</dt><dd>@MeteoFormatter.Format(view.AirQualityAssessment.Assessment.VocExposurePercentHours, "0.000") %-h</dd></div>
+                                        <div><dt>Gas Event Frequency</dt><dd>@MeteoFormatter.Format(view.AirQualityAssessment.Assessment.GasEventFrequencyPerHour, "0.000") 1/h</dd></div>
+                                        <div><dt>Occupancy Likelihood</dt><dd>@MeteoFormatter.Format(view.AirQualityAssessment.Assessment.OccupancyLikelihoodPercent, "0.0") %</dd></div>
+                                        <div><dt>Storm/Front Probability</dt><dd>@MeteoFormatter.Format(view.AirQualityAssessment.Assessment.StormShiftProbabilityPercent, "0.0") %</dd></div>
+                                        <div><dt>Mold-Risk Proxy</dt><dd>@MeteoFormatter.Format(view.AirQualityAssessment.Assessment.MoldRiskPercent, "0.0") %</dd></div>
+                                        <div><dt>Heat-Stress Proxy</dt><dd>@MeteoFormatter.Format(view.AirQualityAssessment.Assessment.HeatStressRiskPercent, "0.0") %</dd></div>
+                                    </dl>
+                                </section>
+                            </div>
+                        </section>
+                        break;
+                    case "analytics":
+                        <section class="station-tab-panel is-active" aria-label="Analytics">
+                            <section class="analytics-block">
+                                <h3>Metric Summaries</h3>
+                                @if (view.MetricSummaries.Length == 0)
+                                {
+                                    <p class="empty-state">No metric summaries available.</p>
+                                }
+                                else
+                                {
+                                    <div class="table-scroll analytics-table-scroll">
+                                        <table class="analytics-table">
+                                            <caption class="visually-hidden">Metric summaries</caption>
+                                            <thead>
+                                                <tr>
+                                                    <th scope="col">Metric</th>
+                                                    <th scope="col">Mean</th>
+                                                    <th scope="col">P10 / P90</th>
+                                                    <th scope="col">Min / Max</th>
+                                                    <th scope="col">Slope/h</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                @for (int metricIndex = 0; metricIndex < view.MetricSummaries.Length; metricIndex++)
+                                                {
+                                                    var metricSummary = view.MetricSummaries[metricIndex];
+                                                    <tr>
+                                                        <th scope="row">
+                                                            @metricSummary.Label
+                                                            <span>@metricSummary.Statistics.Count samples</span>
+                                                        </th>
+                                                        <td>@metricSummary.Statistics.Mean.ToString("0.000", CultureInfo.InvariantCulture) @metricSummary.Unit</td>
+                                                        <td>@metricSummary.Statistics.Percentile10.ToString("0.000", CultureInfo.InvariantCulture) / @metricSummary.Statistics.Percentile90.ToString("0.000", CultureInfo.InvariantCulture)</td>
+                                                        <td>@metricSummary.Statistics.Minimum.ToString("0.000", CultureInfo.InvariantCulture) / @metricSummary.Statistics.Maximum.ToString("0.000", CultureInfo.InvariantCulture)</td>
+                                                        <td>@metricSummary.Statistics.SlopePerHour.ToString("0.000", CultureInfo.InvariantCulture) @metricSummary.Unit</td>
+                                                    </tr>
+                                                }
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                }
+                            </section>
+
+                            <section class="analytics-block">
+                                <h3>Signal Analysis</h3>
+                                @if (view.SignalAnalyses.Length == 0)
+                                {
+                                    <p class="empty-state">No signal analyses available.</p>
+                                }
+                                else
+                                {
+                                    <div class="analytics-grid compact">
+                                        @for (int signalIndex = 0; signalIndex < view.SignalAnalyses.Length; signalIndex++)
+                                        {
+                                            var signalAnalysis = view.SignalAnalyses[signalIndex];
+                                            <article class="analytics-card">
+                                                <header>
+                                                    <h4>@signalAnalysis.Label</h4>
+                                                    <span>@signalAnalysis.Analysis.SampleCount samples</span>
+                                                </header>
+                                                <dl class="mini-stats">
+                                                    <div><dt>Dominant Period</dt><dd>@(signalAnalysis.Analysis.DominantPeriodHours?.ToString("0.000", CultureInfo.InvariantCulture) ?? "n/a") h</dd></div>
+                                                    <div><dt>Diurnal Amp</dt><dd>@(signalAnalysis.Analysis.DiurnalAmplitude?.ToString("0.000", CultureInfo.InvariantCulture) ?? "n/a")</dd></div>
+                                                    <div><dt>Anomaly Z</dt><dd>@(signalAnalysis.Analysis.LatestAnomalyScore?.ToString("0.000", CultureInfo.InvariantCulture) ?? "n/a")</dd></div>
+                                                    <div><dt>HF RMS</dt><dd>@(signalAnalysis.Analysis.HighFrequencyFluctuationRms?.ToString("0.000000", CultureInfo.InvariantCulture) ?? "n/a")</dd></div>
+                                                </dl>
+                                            </article>
+                                        }
+                                    </div>
+                                }
+                            </section>
+
+                            <section class="analytics-block">
+                                <h3>Relationships</h3>
+                                @if (view.MetricRelationships.Length == 0)
+                                {
+                                    <p class="empty-state">No cross-metric relationships available.</p>
+                                }
+                                else
+                                {
+                                    <div class="relationship-grid">
+                                        @for (int relationshipIndex = 0; relationshipIndex < view.MetricRelationships.Length; relationshipIndex++)
+                                        {
+                                            var relationship = view.MetricRelationships[relationshipIndex];
+                                            <article class="relationship-card">
+                                                <strong>@relationship.LeftLabel / @relationship.RightLabel</strong>
+                                                <span>@relationship.Correlation.PairCount samples</span>
+                                                <dl class="mini-stats">
+                                                    <div><dt>Pearson</dt><dd>@relationship.Correlation.PearsonCorrelation.ToString("0.000", CultureInfo.InvariantCulture)</dd></div>
+                                                    <div><dt>Best Lag</dt><dd>@relationship.Correlation.BestLagSteps steps</dd></div>
+                                                    <div><dt>Lag Hours</dt><dd>@(relationship.Correlation.BestLagHours?.ToString("0.000", CultureInfo.InvariantCulture) ?? "n/a")</dd></div>
+                                                </dl>
+                                            </article>
+                                        }
+                                    </div>
+                                }
+                            </section>
+
+                            <section class="analytics-block">
+                                <h3>Detected Patterns</h3>
+                                @if (view.DetectedEvents.Length == 0)
+                                {
+                                    <p class="empty-state">No recent heuristic event signatures detected.</p>
+                                }
+                                else
+                                {
+                                    <ol class="event-list">
+                                        @for (int eventIndex = 0; eventIndex < view.DetectedEvents.Length; eventIndex++)
+                                        {
+                                            var detectedEvent = view.DetectedEvents[eventIndex];
+                                            <li>
+                                                <time>@detectedEvent.ObservedAtUtc.ToString("u", CultureInfo.InvariantCulture)</time>
+                                                <strong>@detectedEvent.Title</strong>
+                                                <span>@detectedEvent.Description</span>
+                                            </li>
+                                        }
+                                    </ol>
+                                }
+                            </section>
+
+                            <section class="analytics-block">
+                                <h3>Recent Readings</h3>
+                                <div class="reading-sample-grid">
+                                    @for (int readingIndex = 0; readingIndex < readingPreviewCount; readingIndex++)
+                                    {
+                                        var reading = view.Readings[readingIndex];
+                                        <article class="reading-sample">
+                                            <time>@reading.ObservedAtUtc.ToString("HH:mm:ss", CultureInfo.InvariantCulture)</time>
+                                            <strong>@MeteoFormatter.Format(reading.TemperatureC, reading.Fields.HasFlag(ReadingFieldFlags.Temperature), "0.00") °C</strong>
+                                            <span>@MeteoFormatter.Format(reading.HumidityPercent, reading.Fields.HasFlag(ReadingFieldFlags.Humidity), "0.00") % RH</span>
+                                            <span>@MeteoFormatter.Format(reading.PressureHPa, reading.Fields.HasFlag(ReadingFieldFlags.Pressure), "0.00") hPa</span>
+                                        </article>
+                                    }
+                                </div>
+                            </section>
+                        </section>
+                        break;
+                    default:
+                        <section class="station-tab-panel is-active" aria-label="Charts">
+                            <div class="panel-toolbar">
+                                <div class="chip-group" aria-label="Chart metric">
+                                    @for (int metricIndex = 0; metricIndex < view.ChartMetrics.Length; metricIndex++)
+                                    {
+                                        var metric = view.ChartMetrics[metricIndex];
+                                        var chipClass = view.ChartMetric == metric.Metric ? "station-chip is-active" : "station-chip";
+                                        var href = $"{stationPath}?range={rangeQuery}&metric={Uri.EscapeDataString(metric.Metric)}&tab=charts";
+                                        <a class="@chipClass" href="@href">@metric.Label</a>
+                                    }
+                                </div>
+                                <div class="chip-group" aria-label="Analysis range">
+                                    @for (int rangeIndex = 0; rangeIndex < rangeOptions.Length; rangeIndex++)
+                                    {
+                                        var range = rangeOptions[rangeIndex];
+                                        var chipClass = view.Range == range.Value ? "station-chip is-active" : "station-chip";
+                                        var href = $"{stationPath}?range={Uri.EscapeDataString(range.Value)}&metric={Uri.EscapeDataString(view.ChartMetric)}&tab=charts";
+                                        <a class="@chipClass" href="@href">@range.Label</a>
+                                    }
+                                </div>
+                            </div>
+
+                            @if (Model.Charts is null)
+                            {
+                                <p class="empty-state">No charts are available.</p>
+                            }
+                            else
+                            {
+                                @(await RenderPartialAsync<LiveStationChartsSnapshot, LiveStationChartsView>(Model.Charts))
+                            }
+                        </section>
+                        break;
+                }
+            </div>
+        </section>
+    </article>
+</section>
+
+@functions {
+    private string TabClass(string tab) => Model.Station.ActiveTab == tab ? "station-tab-link is-active" : "station-tab-link";
+
+    private string? TabCurrent(string tab) => Model.Station.ActiveTab == tab ? "page" : null;
+
+    private static string TabHref(string stationPath, StationDetailView view, string tab) =>
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"{stationPath}?range={Uri.EscapeDataString(view.Range)}&metric={Uri.EscapeDataString(view.ChartMetric)}&tab={tab}"
+        );
+}

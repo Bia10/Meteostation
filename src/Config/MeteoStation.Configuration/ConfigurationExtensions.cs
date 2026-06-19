@@ -15,6 +15,7 @@ public static class ConfigurationExtensions
         services.Configure<StorageOptions>(configuration.GetSection("MeteoStation:Storage"));
         services.Configure<AcquisitionOptions>(configuration.GetSection("MeteoStation:Acquisition"));
         services.Configure<RuleOptions>(configuration.GetSection("MeteoStation:Rules"));
+        services.Configure<UiOptions>(configuration.GetSection("MeteoStation:Ui"));
         services.AddSingleton<IValidateOptions<MeteoStationOptions>, MeteoStationOptionsValidator>();
         services.AddOptions<MeteoStationOptions>().ValidateOnStart();
         services.AddSingleton(sp => sp.GetRequiredService<IOptions<MeteoStationOptions>>().Value);
