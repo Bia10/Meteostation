@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Text;
 using System.Threading.Channels;
 using MeteoStation.Abstractions.Telemetry;
 using MeteoStation.Pipeline;
@@ -8,7 +9,9 @@ namespace MeteoStation.Host.Endpoints;
 
 internal sealed class LiveFrameStreamRenderer(WeatherReadingEventBus readingEvents)
 {
-    private const int MaxStreamSnapshots = 72;
+    private const long DomRefreshBudgetBytes = 4L * 1024L * 1024L;
+    private const int MinimumDomRefreshSnapshots = 24;
+    private const int MaximumDomRefreshSnapshots = 180;
     private static readonly string StreamPaintPadding = new(' ', 4096);
 
     public async Task RenderAsync(
@@ -16,7 +19,8 @@ internal sealed class LiveFrameStreamRenderer(WeatherReadingEventBus readingEven
         string title,
         int intervalSeconds,
         Func<ProcessedWeatherReading, bool>? shouldRenderOnReading,
-        Func<CancellationToken, ValueTask> renderSnapshotAsync
+        Func<Stream, CancellationToken, ValueTask> renderSnapshotAsync,
+        bool renderOnReadingEvents = true
     )
     {
         var response = context.Response;
@@ -25,24 +29,51 @@ internal sealed class LiveFrameStreamRenderer(WeatherReadingEventBus readingEven
         var interval = TimeSpan.FromSeconds(clampedIntervalSeconds);
         try
         {
+            await using var firstItemBuffer = new MemoryStream();
+            await RenderStreamItemAsync(firstItemBuffer, 1, renderSnapshotAsync, cancellationToken);
+            long firstItemBytes = firstItemBuffer.Length;
+            long domBudgetBytes = CalculateDomRefreshBudgetBytes(firstItemBytes);
+            string refreshPath = BuildCurrentPath(context);
+
             PrepareWidgetResponse(response);
             await response.StartAsync(cancellationToken);
-            await WriteFrameStartAsync(response, title, cancellationToken);
+            await WriteFrameStartAsync(response.Body, title, cancellationToken);
+            firstItemBuffer.Position = 0;
+            await firstItemBuffer.CopyToAsync(response.Body, cancellationToken);
+            await response.Body.FlushAsync(cancellationToken);
 
-            using var subscription = readingEvents.Subscribe();
-            await RenderStreamItemAsync(response, 1, renderSnapshotAsync, cancellationToken);
+            using var subscription = renderOnReadingEvents ? readingEvents.Subscribe() : null;
+            long accumulatedDomBytes = firstItemBytes;
 
-            int snapshotIndex = 1;
-            while (!cancellationToken.IsCancellationRequested && snapshotIndex < MaxStreamSnapshots)
+            long snapshotIndex = 1;
+            while (!cancellationToken.IsCancellationRequested && accumulatedDomBytes < domBudgetBytes)
             {
-                await WaitForNextSnapshotAsync(subscription.Reader, interval, shouldRenderOnReading, cancellationToken);
+                if (subscription is null)
+                {
+                    await Task.Delay(interval, cancellationToken);
+                }
+                else
+                {
+                    await WaitForNextSnapshotAsync(
+                        subscription.Reader,
+                        interval,
+                        shouldRenderOnReading,
+                        cancellationToken
+                    );
+                }
+
                 snapshotIndex++;
-                await RenderStreamItemAsync(response, snapshotIndex, renderSnapshotAsync, cancellationToken);
+                await using var itemBuffer = new MemoryStream();
+                await RenderStreamItemAsync(itemBuffer, snapshotIndex, renderSnapshotAsync, cancellationToken);
+                accumulatedDomBytes += itemBuffer.Length;
+                itemBuffer.Position = 0;
+                await itemBuffer.CopyToAsync(response.Body, cancellationToken);
+                await response.Body.FlushAsync(cancellationToken);
             }
 
             if (!cancellationToken.IsCancellationRequested)
             {
-                await WriteFrameEndAsync(response, cancellationToken);
+                await WriteFrameEndAsync(response.Body, refreshPath, cancellationToken);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -108,16 +139,15 @@ internal sealed class LiveFrameStreamRenderer(WeatherReadingEventBus readingEven
     }
 
     private static async ValueTask RenderStreamItemAsync(
-        HttpResponse response,
-        int snapshotIndex,
-        Func<CancellationToken, ValueTask> renderSnapshotAsync,
+        Stream output,
+        long snapshotIndex,
+        Func<Stream, CancellationToken, ValueTask> renderSnapshotAsync,
         CancellationToken cancellationToken
     )
     {
-        await WriteStreamItemStartAsync(response, snapshotIndex, cancellationToken);
-        await renderSnapshotAsync(cancellationToken);
-        await WriteStreamItemEndAsync(response, snapshotIndex, cancellationToken);
-        await response.Body.FlushAsync(cancellationToken);
+        await WriteStreamItemStartAsync(output, snapshotIndex, cancellationToken);
+        await renderSnapshotAsync(output, cancellationToken);
+        await WriteStreamItemEndAsync(output, cancellationToken);
     }
 
     private static void PrepareWidgetResponse(HttpResponse response)
@@ -129,10 +159,33 @@ internal sealed class LiveFrameStreamRenderer(WeatherReadingEventBus readingEven
         response.Headers["X-Accel-Buffering"] = "no";
     }
 
-    private static Task WriteFrameStartAsync(HttpResponse response, string title, CancellationToken cancellationToken)
+    private static long CalculateDomRefreshBudgetBytes(long firstItemBytes) =>
+        Math.Max(firstItemBytes, 1L) * CalculateDomRefreshSnapshotCount(firstItemBytes);
+
+    internal static int CalculateDomRefreshSnapshotCount(long firstItemBytes)
+    {
+        long safeItemBytes = Math.Max(firstItemBytes, 1L);
+        long budgetedSnapshots = DomRefreshBudgetBytes / safeItemBytes;
+        return (int)Math.Clamp(budgetedSnapshots, MinimumDomRefreshSnapshots, MaximumDomRefreshSnapshots);
+    }
+
+    private static string BuildCurrentPath(HttpContext context)
+    {
+        var request = context.Request;
+        string path = string.Concat(
+            request.PathBase.ToUriComponent(),
+            request.Path.ToUriComponent(),
+            request.QueryString.ToUriComponent()
+        );
+
+        return string.IsNullOrWhiteSpace(path) ? "/" : path;
+    }
+
+    private static Task WriteFrameStartAsync(Stream output, string title, CancellationToken cancellationToken)
     {
         string safeTitle = WebUtility.HtmlEncode(title);
-        return response.WriteAsync(
+        return WriteUtf8Async(
+            output,
             string.Create(
                 CultureInfo.InvariantCulture,
                 $$"""
@@ -143,9 +196,12 @@ internal sealed class LiveFrameStreamRenderer(WeatherReadingEventBus readingEven
                     <title>{{safeTitle}}</title>
                     <base target="_top">
                     <meta name="viewport" content="width=device-width, initial-scale=1">
-                    <link rel="stylesheet" href="/site.css?v=20260619-calm-live">
+                    <link rel="stylesheet" href="/site.css?v=20260620-live-dom">
                     <style>
                     .live-snapshot-stream > .live-stream-item { display: block; }
+                    @supports selector(.live-stream-item:has(~ .live-stream-item)) {
+                        .live-snapshot-stream > .live-stream-item:has(~ .live-stream-item) { display: none; }
+                    }
                     </style>
                 </head>
                 <body class="live-frame-body">
@@ -161,11 +217,12 @@ internal sealed class LiveFrameStreamRenderer(WeatherReadingEventBus readingEven
     }
 
     private static Task WriteStreamItemStartAsync(
-        HttpResponse response,
-        int snapshotIndex,
+        Stream output,
+        long snapshotIndex,
         CancellationToken cancellationToken
     ) =>
-        response.WriteAsync(
+        WriteUtf8Async(
+            output,
             string.Create(
                 CultureInfo.InvariantCulture,
                 $"""
@@ -176,39 +233,41 @@ internal sealed class LiveFrameStreamRenderer(WeatherReadingEventBus readingEven
             cancellationToken
         );
 
-    private static Task WriteStreamItemEndAsync(
-        HttpResponse response,
-        int snapshotIndex,
-        CancellationToken cancellationToken
-    ) =>
-        response.WriteAsync(
+    private static Task WriteStreamItemEndAsync(Stream output, CancellationToken cancellationToken) =>
+        WriteUtf8Async(
+            output,
+            """
+
+            </section>
+
+            """,
+            cancellationToken
+        );
+
+    private static async Task WriteFrameEndAsync(Stream output, string refreshPath, CancellationToken cancellationToken)
+    {
+        string safeRefreshPath = WebUtility.HtmlEncode(refreshPath);
+        await WriteUtf8Async(
+            output,
             string.Create(
                 CultureInfo.InvariantCulture,
                 $$"""
 
-                </section>
-                <style>
-                .live-snapshot-stream > .live-stream-item { display: none; }
-                .live-snapshot-stream > .live-stream-item[data-live-snapshot="{{snapshotIndex}}"] { display: block; }
-                </style>
-
+                </div>
+                </main>
+                <meta http-equiv="refresh" content="0;url={{safeRefreshPath}}">
+                </body>
+                </html>
                 """
             ),
             cancellationToken
         );
+        await output.FlushAsync(cancellationToken);
+    }
 
-    private static async Task WriteFrameEndAsync(HttpResponse response, CancellationToken cancellationToken)
+    private static Task WriteUtf8Async(Stream output, string value, CancellationToken cancellationToken)
     {
-        await response.WriteAsync(
-            """
-
-            </div>
-            </main>
-            </body>
-            </html>
-            """,
-            cancellationToken
-        );
-        await response.Body.FlushAsync(cancellationToken);
+        byte[] bytes = Encoding.UTF8.GetBytes(value);
+        return output.WriteAsync(bytes, cancellationToken).AsTask();
     }
 }

@@ -4,8 +4,6 @@
     var view = Model.Station;
     var station = view.Latest;
     var stationPath = $"/stations/{Uri.EscapeDataString(view.StationId)}";
-    var stationQuery = Uri.EscapeDataString(station.StationId);
-    var rangeQuery = Uri.EscapeDataString(view.Range);
     var stationState = MeteoFormatter.Bme680StateLabel(station.LiveStatusClass, station.IsWarmup);
     var stationStateClass = MeteoFormatter.Bme680StateClass(station.LiveStatusClass, station.IsWarmup);
     var i2cAddress = MeteoFormatter.FormatI2cAddress(station.I2cAddress);
@@ -396,7 +394,16 @@
                                     {
                                         var metric = view.ChartMetrics[metricIndex];
                                         var chipClass = view.ChartMetric == metric.Metric ? "station-chip is-active" : "station-chip";
-                                        var href = $"{stationPath}?range={rangeQuery}&metric={Uri.EscapeDataString(metric.Metric)}&tab=charts";
+                                        var href = ChartHref(
+                                            stationPath,
+                                            view.RangeQuery,
+                                            view.TimeAmount,
+                                            view.TimeUnit,
+                                            metric.Metric,
+                                            view.ChartScale,
+                                            view.ChartYMin,
+                                            view.ChartYMax
+                                        );
                                         <a class="@chipClass" href="@href">@metric.Label</a>
                                     }
                                 </div>
@@ -405,9 +412,28 @@
                                     {
                                         var range = rangeOptions[rangeIndex];
                                         var chipClass = view.Range == range.Value ? "station-chip is-active" : "station-chip";
-                                        var href = $"{stationPath}?range={Uri.EscapeDataString(range.Value)}&metric={Uri.EscapeDataString(view.ChartMetric)}&tab=charts";
+                                        var href = ChartHref(stationPath, range.Value, null, null, view.ChartMetric, view.ChartScale, view.ChartYMin, view.ChartYMax);
                                         <a class="@chipClass" href="@href">@range.Label</a>
                                     }
+                                    @if (view.RangeQuery == "custom")
+                                    {
+                                        <span class="station-chip is-active">Custom @view.Range</span>
+                                    }
+                                </div>
+                                <div class="chart-scale-controls">
+                                    <div class="chip-group" aria-label="Chart scale">
+                                        @for (int scaleIndex = 0; scaleIndex < view.ChartScales.Length; scaleIndex++)
+                                        {
+                                            var scale = view.ChartScales[scaleIndex];
+                                            var chipClass = view.ChartScale == scale.Scale ? "station-chip is-active" : "station-chip";
+                                            var href = ChartHref(stationPath, view.RangeQuery, view.TimeAmount, view.TimeUnit, view.ChartMetric, scale.Scale, null, null);
+                                            <a class="@chipClass" href="@href">@scale.Label</a>
+                                        }
+                                        @if (view.ChartScale == "custom")
+                                        {
+                                            <span class="station-chip is-active">Custom</span>
+                                        }
+                                    </div>
                                 </div>
                             </div>
 
@@ -435,6 +461,40 @@
     private static string TabHref(string stationPath, StationDetailView view, string tab) =>
         string.Create(
             CultureInfo.InvariantCulture,
-            $"{stationPath}?range={Uri.EscapeDataString(view.Range)}&metric={Uri.EscapeDataString(view.ChartMetric)}&tab={tab}"
+            $"{stationPath}?range={Uri.EscapeDataString(view.RangeQuery)}{BuildTimeQuery(view.TimeAmount, view.TimeUnit)}&metric={Uri.EscapeDataString(view.ChartMetric)}&scale={Uri.EscapeDataString(view.ChartScale)}{BuildScaleBoundsQuery(view.ChartYMin, view.ChartYMax)}&tab={tab}"
         );
+
+    private static string ChartHref(
+        string stationPath,
+        string range,
+        string? timeAmount,
+        string? timeUnit,
+        string metric,
+        string scale,
+        double? yMin,
+        double? yMax
+    ) =>
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"{stationPath}?range={Uri.EscapeDataString(range)}{BuildTimeQuery(timeAmount, timeUnit)}&metric={Uri.EscapeDataString(metric)}&scale={Uri.EscapeDataString(scale)}{BuildScaleBoundsQuery(yMin, yMax)}&tab=charts"
+        );
+
+    private static string BuildScaleBoundsQuery(double? yMin, double? yMax) =>
+        yMin is double minimum && yMax is double maximum
+            ? string.Create(
+                CultureInfo.InvariantCulture,
+                $"&yMin={Uri.EscapeDataString(FormatScaleQueryValue(minimum))}&yMax={Uri.EscapeDataString(FormatScaleQueryValue(maximum))}"
+            )
+            : string.Empty;
+
+    private static string FormatScaleQueryValue(double value) =>
+        value.ToString("G17", CultureInfo.InvariantCulture);
+
+    private static string BuildTimeQuery(string? timeAmount, string? timeUnit) =>
+        timeAmount is not null && timeUnit is not null
+            ? string.Create(
+                CultureInfo.InvariantCulture,
+                $"&timeAmount={Uri.EscapeDataString(timeAmount)}&timeUnit={Uri.EscapeDataString(timeUnit)}"
+            )
+            : string.Empty;
 }

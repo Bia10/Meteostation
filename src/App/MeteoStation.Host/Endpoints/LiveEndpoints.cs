@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Text;
 using MeteoStation.Abstractions.Storage;
 using MeteoStation.Abstractions.Telemetry;
 using MeteoStation.Acquisition;
@@ -43,7 +44,7 @@ public static class LiveEndpoints
                 await GetEffectiveOptionsAsync(startupOptions, settings, cancellationToken)
             ),
             null,
-            async snapshotCancellationToken =>
+            async (output, snapshotCancellationToken) =>
             {
                 var options = await GetEffectiveOptionsAsync(startupOptions, settings, snapshotCancellationToken);
                 var model = await DashboardQuery.LoadAsync(
@@ -53,7 +54,7 @@ public static class LiveEndpoints
                     fleet,
                     snapshotCancellationToken
                 );
-                await LiveDashboardSnapshot.Create(model).RenderAsync(context.Response.Body);
+                await LiveDashboardSnapshot.Create(model).RenderAsync(output);
             }
         );
     }
@@ -76,7 +77,7 @@ public static class LiveEndpoints
                 await GetEffectiveOptionsAsync(startupOptions, settings, cancellationToken)
             ),
             null,
-            async snapshotCancellationToken =>
+            async (output, snapshotCancellationToken) =>
             {
                 var options = await GetEffectiveOptionsAsync(startupOptions, settings, snapshotCancellationToken);
                 var model = await DashboardQuery.LoadAsync(
@@ -86,7 +87,7 @@ public static class LiveEndpoints
                     fleet,
                     snapshotCancellationToken
                 );
-                await LiveStationsSnapshot.Create(model).RenderAsync(context.Response.Body);
+                await LiveStationsSnapshot.Create(model).RenderAsync(output);
             }
         );
     }
@@ -94,7 +95,12 @@ public static class LiveEndpoints
     private static async Task RenderStationDetailFrameAsync(
         string stationId,
         string? range,
+        string? timeAmount,
+        string? timeUnit,
         string? metric,
+        string? scale,
+        string? yMin,
+        string? yMax,
         string? tab,
         MeteoStationOptions startupOptions,
         IMeteoStationSettings settings,
@@ -118,20 +124,44 @@ public static class LiveEndpoints
                 ? GetChartSnapshotIntervalSeconds(options)
                 : GetStatusSnapshotIntervalSeconds(options);
 
+        Func<ProcessedWeatherReading, bool>? shouldRenderOnReading =
+            normalizedTab == StationDetailTabs.Charts
+                ? static _ => false
+                : reading => IsReadingForStation(reading, stationId);
+
         await renderer.RenderAsync(
             context,
             $"Live station {stationId}",
             intervalSeconds,
-            reading => IsReadingForStation(reading, stationId),
-            cancellationToken =>
-                RenderStationDetailSnapshotAsync(context, readings, stationId, range, metric, tab, cancellationToken)
+            shouldRenderOnReading,
+            (output, cancellationToken) =>
+                RenderStationDetailSnapshotAsync(
+                    output,
+                    readings,
+                    stationId,
+                    range,
+                    timeAmount,
+                    timeUnit,
+                    metric,
+                    scale,
+                    yMin,
+                    yMax,
+                    tab,
+                    cancellationToken
+                ),
+            renderOnReadingEvents: normalizedTab != StationDetailTabs.Charts
         );
     }
 
     private static async Task RenderStationSummaryFrameAsync(
         string stationId,
         string? range,
+        string? timeAmount,
+        string? timeUnit,
         string? metric,
+        string? scale,
+        string? yMin,
+        string? yMax,
         MeteoStationOptions startupOptions,
         IMeteoStationSettings settings,
         IReadingStore readings,
@@ -154,12 +184,14 @@ public static class LiveEndpoints
                 await GetEffectiveOptionsAsync(startupOptions, settings, cancellationToken)
             ),
             reading => IsReadingForStation(reading, stationId),
-            snapshotCancellationToken =>
+            (output, snapshotCancellationToken) =>
                 RenderStationSummarySnapshotAsync(
-                    context,
+                    output,
                     readings,
                     stationId,
                     range,
+                    timeAmount,
+                    timeUnit,
                     metric,
                     snapshotCancellationToken
                 )
@@ -169,7 +201,12 @@ public static class LiveEndpoints
     private static async Task RenderStationChartsFrameAsync(
         string stationId,
         string? range,
+        string? timeAmount,
+        string? timeUnit,
         string? metric,
+        string? scale,
+        string? yMin,
+        string? yMax,
         MeteoStationOptions startupOptions,
         IMeteoStationSettings settings,
         IReadingStore readings,
@@ -191,18 +228,24 @@ public static class LiveEndpoints
             GetChartSnapshotIntervalSeconds(
                 await GetEffectiveOptionsAsync(startupOptions, settings, cancellationToken)
             ),
-            reading => IsReadingForStation(reading, stationId),
-            async snapshotCancellationToken =>
+            static _ => false,
+            async (output, snapshotCancellationToken) =>
             {
                 var model = await BuildStationChartsViewAsync(
                     readings,
                     stationId,
                     range,
+                    timeAmount,
+                    timeUnit,
                     metric,
+                    scale,
+                    yMin,
+                    yMax,
                     snapshotCancellationToken
                 );
-                await LiveStationChartsSnapshot.Create(model).RenderAsync(context.Response.Body);
-            }
+                await LiveStationChartsSnapshot.Create(model).RenderAsync(output);
+            },
+            renderOnReadingEvents: false
         );
     }
 
@@ -216,31 +259,44 @@ public static class LiveEndpoints
         IReadingStore readings,
         string stationId,
         string? range,
+        string? timeAmount,
+        string? timeUnit,
         string? metric,
+        string? scale,
+        string? yMin,
+        string? yMax,
         CancellationToken cancellationToken
     )
     {
         DateTimeOffset to = DateTimeOffset.UtcNow;
-        (TimeSpan span, string rangeLabel) = ReadingRange.Normalize(range);
-        DateTimeOffset from = to - span;
+        ChartTimeRangeSelection timeRange = ChartTimeRange.Normalize(range, timeAmount, timeUnit);
+        DateTimeOffset from = to - timeRange.Span;
         var rows = await readings.QueryAsync(
             stationId,
             from,
             to,
-            ReadingRange.GetChartQueryLimit(rangeLabel),
+            ChartTimeRange.GetChartQueryLimit(timeRange),
             cancellationToken
         );
         var selectedChart = StationChartCatalog.ResolveDefinition(metric);
+        ChartScaleSelection chartScale = ChartScale.Normalize(scale, yMin, yMax);
         LiveStationChartView[] charts =
         [
             new(
                 selectedChart.Label,
                 selectedChart.Tone,
-                SvgChartRenderer.Render(selectedChart.Metric, rows, rangeLabel)
+                SvgChartRenderer.Render(selectedChart.Metric, rows, timeRange.Label, chartScale, from, to)
             ),
         ];
 
-        return new LiveStationChartsView(stationId, rangeLabel, charts);
+        return new LiveStationChartsView(
+            stationId,
+            timeRange.Label,
+            chartScale.Mode,
+            chartScale.Minimum,
+            chartScale.Maximum,
+            charts
+        );
     }
 
     private static async ValueTask<MeteoStationOptions> GetEffectiveOptionsAsync(
@@ -254,26 +310,36 @@ public static class LiveEndpoints
     }
 
     private static async ValueTask RenderStationDetailSnapshotAsync(
-        HttpContext context,
+        Stream output,
         IReadingStore readings,
         string stationId,
         string? range,
+        string? timeAmount,
+        string? timeUnit,
         string? metric,
+        string? scale,
+        string? yMin,
+        string? yMax,
         string? tab,
         CancellationToken cancellationToken
     )
     {
-        string normalizedTab = NormalizeDetailTab(tab);
-        if (normalizedTab == StationDetailTabs.Analytics)
-        {
-            await WriteLoadingSnapshotAsync(context.Response, stationId, cancellationToken);
-            await context.Response.BodyWriter.FlushAsync(cancellationToken);
-        }
-
-        var station = await StationDetailQuery.LoadAsync(stationId, range, metric, tab, readings, cancellationToken);
+        var station = await StationDetailQuery.LoadAsync(
+            stationId,
+            range,
+            timeAmount,
+            timeUnit,
+            metric,
+            scale,
+            yMin,
+            yMax,
+            tab,
+            readings,
+            cancellationToken
+        );
         if (station is null)
         {
-            await WriteWaitingSnapshotAsync(context.Response, stationId, cancellationToken);
+            await WriteWaitingSnapshotAsync(output, stationId, cancellationToken);
             return;
         }
 
@@ -282,50 +348,59 @@ public static class LiveEndpoints
                 ? await BuildStationChartsViewAsync(
                     readings,
                     station.StationId,
-                    station.Range,
+                    station.RangeQuery,
+                    station.TimeAmount,
+                    station.TimeUnit,
                     station.ChartMetric,
+                    scale,
+                    yMin,
+                    yMax,
                     cancellationToken
                 )
                 : null;
 
-        if (normalizedTab == StationDetailTabs.Analytics)
-        {
-            await HideLoadingSnapshotAsync(context.Response, cancellationToken);
-        }
-
-        await LiveStationDetailFrame
-            .Create(new LiveStationDetailFrameView(station, charts))
-            .RenderAsync(context.Response.Body);
+        await LiveStationDetailFrame.Create(new LiveStationDetailFrameView(station, charts)).RenderAsync(output);
     }
 
     private static async ValueTask RenderStationSummarySnapshotAsync(
-        HttpContext context,
+        Stream output,
         IReadingStore readings,
         string stationId,
         string? range,
+        string? timeAmount,
+        string? timeUnit,
         string? metric,
         CancellationToken cancellationToken
     )
     {
-        var model = await StationDetailQuery.LoadAsync(stationId, range, metric, null, readings, cancellationToken);
+        var model = await StationDetailQuery.LoadAsync(
+            stationId,
+            range,
+            timeAmount,
+            timeUnit,
+            metric,
+            null,
+            null,
+            null,
+            null,
+            readings,
+            cancellationToken
+        );
         if (model is null)
         {
-            await WriteWaitingSnapshotAsync(context.Response, stationId, cancellationToken);
+            await WriteWaitingSnapshotAsync(output, stationId, cancellationToken);
         }
         else
         {
-            await LiveStationSummarySnapshot.Create(model).RenderAsync(context.Response.Body);
+            await LiveStationSummarySnapshot.Create(model).RenderAsync(output);
         }
     }
 
-    private static Task WriteWaitingSnapshotAsync(
-        HttpResponse response,
-        string stationId,
-        CancellationToken cancellationToken
-    )
+    private static Task WriteWaitingSnapshotAsync(Stream output, string stationId, CancellationToken cancellationToken)
     {
         string safeStationId = WebUtility.HtmlEncode(stationId);
-        return response.WriteAsync(
+        return WriteUtf8Async(
+            output,
             string.Create(
                 CultureInfo.InvariantCulture,
                 $"""
@@ -339,43 +414,17 @@ public static class LiveEndpoints
         );
     }
 
-    private static Task WriteLoadingSnapshotAsync(
-        HttpResponse response,
-        string stationId,
-        CancellationToken cancellationToken
-    )
-    {
-        string safeStationId = WebUtility.HtmlEncode(stationId);
-        return response.WriteAsync(
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"""
-                <section id="station-detail-loading" class="live-snapshot">
-                    <p class="empty-state">Loading analytics for {safeStationId}.</p>
-                </section>
-
-                """
-            ),
-            cancellationToken
-        );
-    }
-
     private static Task RenderCommandCompleteAsync(HttpContext context, LiveFrameStreamRenderer renderer) =>
         renderer.RenderCommandCompleteAsync(context);
-
-    private static Task HideLoadingSnapshotAsync(HttpResponse response, CancellationToken cancellationToken) =>
-        response.WriteAsync(
-            """
-            <style>
-            #station-detail-loading { display: none; }
-            </style>
-
-            """,
-            cancellationToken
-        );
 
     private static bool IsReadingForStation(ProcessedWeatherReading reading, string stationId) =>
         string.Equals(reading.Endpoint.StationId, stationId, StringComparison.OrdinalIgnoreCase);
 
     private static string NormalizeDetailTab(string? tab) => StationDetailTabs.Normalize(tab);
+
+    private static Task WriteUtf8Async(Stream output, string value, CancellationToken cancellationToken)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(value);
+        return output.WriteAsync(bytes, cancellationToken).AsTask();
+    }
 }

@@ -16,18 +16,24 @@ public static class StationDetailQuery
     public static async ValueTask<StationDetailView?> LoadAsync(
         string stationId,
         string? range,
+        string? timeAmount,
+        string? timeUnit,
         string? chartMetric,
+        string? scale,
+        string? yMin,
+        string? yMax,
         string? tab,
         IReadingStore readings,
         CancellationToken cancellationToken
     )
     {
         string normalizedChartMetric = NormalizeChartMetric(chartMetric);
-        (TimeSpan span, string normalizedRange) = ReadingRange.Normalize(range);
+        ChartScaleSelection chartScale = ChartScale.Normalize(scale, yMin, yMax);
+        ChartTimeRangeSelection timeRange = ChartTimeRange.Normalize(range, timeAmount, timeUnit);
         string normalizedTab = NormalizeTab(tab);
 
         DateTimeOffset generatedAtUtc = DateTimeOffset.UtcNow;
-        DateTimeOffset fromUtc = generatedAtUtc - span;
+        DateTimeOffset fromUtc = generatedAtUtc - timeRange.Span;
         var latestReading = await readings.GetLatestAsync(stationId, cancellationToken);
         if (latestReading is null)
         {
@@ -43,7 +49,7 @@ public static class StationDetailQuery
                 stationId,
                 fromUtc,
                 generatedAtUtc,
-                GetRangeQueryLimit(normalizedRange, normalizedTab),
+                GetRangeQueryLimit(timeRange, normalizedTab),
                 cancellationToken
             );
 
@@ -94,9 +100,16 @@ public static class StationDetailQuery
         return new StationDetailView(
             generatedAtUtc,
             stationId,
-            normalizedRange,
+            timeRange.Label,
+            timeRange.Range,
+            timeRange.TimeAmount,
+            timeRange.TimeUnit,
             normalizedChartMetric,
+            chartScale.Mode,
+            chartScale.Minimum,
+            chartScale.Maximum,
             StationChartCatalog.MetricViews,
+            ChartScale.ScaleViews,
             normalizedTab,
             ViewMapping.ToView(in latestReadingInRange),
             readingViews,
@@ -112,7 +125,12 @@ public static class StationDetailQuery
     public static async ValueTask<StationDetailShellView?> LoadShellAsync(
         string stationId,
         string? range,
+        string? timeAmount,
+        string? timeUnit,
         string? chartMetric,
+        string? scale,
+        string? yMin,
+        string? yMax,
         string? tab,
         IReadingStore readings,
         CancellationToken cancellationToken
@@ -124,36 +142,35 @@ public static class StationDetailQuery
             return null;
         }
 
+        ChartScaleSelection chartScale = ChartScale.Normalize(scale, yMin, yMax);
+        ChartTimeRangeSelection timeRange = ChartTimeRange.Normalize(range, timeAmount, timeUnit);
         return new StationDetailShellView(
             DateTimeOffset.UtcNow,
             true,
             stationId,
-            ReadingRange.Normalize(range).Label,
+            timeRange.Label,
+            timeRange.Range,
+            timeRange.TimeAmount,
+            timeRange.TimeUnit,
             NormalizeChartMetric(chartMetric),
+            chartScale.Mode,
+            chartScale.Minimum,
+            chartScale.Maximum,
             NormalizeTab(tab)
         );
     }
 
-    private static int GetRangeQueryLimit(string rangeLabel, string normalizedTab) =>
+    private static int GetRangeQueryLimit(ChartTimeRangeSelection range, string normalizedTab) =>
         normalizedTab == StationDetailTabs.Analytics
-            ? GetAnalyticsQueryLimit(rangeLabel)
-            : GetContextQueryLimit(rangeLabel);
+            ? GetAnalyticsQueryLimit(range.Span)
+            : GetContextQueryLimit(range.Span);
 
-    private static int GetAnalyticsQueryLimit(string rangeLabel) =>
-        rangeLabel switch
-        {
-            "1h" => 1_000,
-            "7d" => MaxAnalysisRows,
-            _ => MaxAnalysisRows,
-        };
+    private static int GetAnalyticsQueryLimit(TimeSpan span) => span <= TimeSpan.FromHours(1) ? 1_000 : MaxAnalysisRows;
 
-    private static int GetContextQueryLimit(string rangeLabel) =>
-        rangeLabel switch
-        {
-            "1h" => 600,
-            "7d" => MaxContextRows,
-            _ => 1_000,
-        };
+    private static int GetContextQueryLimit(TimeSpan span) =>
+        span <= TimeSpan.FromHours(1) ? 600
+        : span > TimeSpan.FromHours(24) ? MaxContextRows
+        : 1_000;
 
     private static int FindLatestIndex(ProcessedWeatherReading[] rows)
     {

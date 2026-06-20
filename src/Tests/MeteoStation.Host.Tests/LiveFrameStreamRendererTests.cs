@@ -11,7 +11,7 @@ namespace MeteoStation.Host.Tests;
 public class LiveFrameStreamRendererTests
 {
     [Test]
-    public async Task RenderAsync_ShouldNotEmitMetaRefreshBeforeSnapshot(CancellationToken cancellationToken)
+    public async Task RenderAsync_ShouldEmitOpenStreamWithoutHeadRefresh(CancellationToken cancellationToken)
     {
         using var readingEvents = new WeatherReadingEventBus();
         var renderer = new LiveFrameStreamRenderer(readingEvents);
@@ -19,24 +19,95 @@ public class LiveFrameStreamRendererTests
         using var requestAbort = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var context = new DefaultHttpContext();
         context.Request.Path = "/live/test/frame";
+        context.Request.QueryString = new QueryString("?range=custom&timeAmount=1");
         context.RequestAborted = requestAbort.Token;
         context.Response.Body = responseBody;
+        int snapshotRenderCount = 0;
 
         await renderer.RenderAsync(
             context,
             "Live test",
-            1,
+            20,
             null,
-            snapshotCancellationToken =>
+            async (output, snapshotCancellationToken) =>
             {
-                requestAbort.CancelAfter(TimeSpan.FromMilliseconds(100));
-                return ValueTask.CompletedTask;
-            }
+                snapshotRenderCount++;
+                await WriteUtf8Async(
+                    output,
+                    """<div id="snapshot-body">Snapshot content</div>""",
+                    snapshotCancellationToken
+                );
+                requestAbort.CancelAfter(TimeSpan.FromMilliseconds(25));
+            },
+            renderOnReadingEvents: false
         );
 
         string html = Encoding.UTF8.GetString(responseBody.ToArray());
         await Assert.That(html).DoesNotContain("http-equiv=\"refresh\"");
-        await Assert.That(html).Contains(".live-snapshot-stream > .live-stream-item { display: block; }");
+        await Assert.That(html).Contains(""".live-snapshot-stream > .live-stream-item { display: block; }""");
+        await Assert.That(html).Contains("""@supports selector(.live-stream-item:has(~ .live-stream-item))""");
+        await Assert.That(html).Contains(""".live-snapshot-stream > .live-stream-item:has(~ .live-stream-item)""");
+        await Assert.That(html).DoesNotContain("_liveStream");
+        await Assert.That(html).Contains("""<div id="snapshot-body">Snapshot content</div>""");
+        await Assert.That(snapshotRenderCount).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task RenderAsync_ShouldRequestImmediateRefresh_WhenDomBudgetCompletes(
+        CancellationToken cancellationToken
+    )
+    {
+        using var readingEvents = new WeatherReadingEventBus();
+        var renderer = new LiveFrameStreamRenderer(readingEvents);
+        await using var responseBody = new MemoryStream();
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/live/test/frame";
+        context.Request.QueryString = new QueryString("?range=custom&timeAmount=1");
+        context.RequestAborted = cancellationToken;
+        context.Response.Body = responseBody;
+        string snapshotPayload = new('x', 180_000);
+        bool pumpComplete = false;
+        var pumpTask = Task.Run(
+            async () =>
+            {
+                while (!Volatile.Read(ref pumpComplete) && !cancellationToken.IsCancellationRequested)
+                {
+                    readingEvents.Publish(CreateProcessedReading("target"));
+                    await Task.Delay(1, cancellationToken);
+                }
+            },
+            cancellationToken
+        );
+
+        try
+        {
+            await renderer.RenderAsync(
+                context,
+                "Live test",
+                60,
+                null,
+                async (output, snapshotCancellationToken) =>
+                {
+                    await WriteUtf8Async(
+                        output,
+                        string.Concat("""<div class="snapshot-body">""", snapshotPayload, "</div>"),
+                        snapshotCancellationToken
+                    );
+                }
+            );
+        }
+        finally
+        {
+            Volatile.Write(ref pumpComplete, true);
+            await pumpTask.WaitAsync(cancellationToken);
+        }
+
+        string html = Encoding.UTF8.GetString(responseBody.ToArray());
+        await Assert
+            .That(html)
+            .Contains("""<meta http-equiv="refresh" content="0;url=/live/test/frame?range=custom&amp;timeAmount=1">""");
+        await Assert.That(html).Contains("</html>");
+        await Assert.That(html).Contains("data-live-snapshot=\"24\"");
     }
 
     [Test]
@@ -56,19 +127,66 @@ public class LiveFrameStreamRendererTests
             "Live test",
             1,
             null,
-            async snapshotCancellationToken =>
+            async (output, snapshotCancellationToken) =>
             {
-                await context.Response.WriteAsync(
+                await WriteUtf8Async(
+                    output,
                     """<div id="snapshot-body">Snapshot content</div>""",
                     snapshotCancellationToken
                 );
                 requestAbort.CancelAfter(TimeSpan.FromMilliseconds(100));
-            }
+            },
+            renderOnReadingEvents: false
         );
 
         string html = Encoding.UTF8.GetString(responseBody.ToArray());
         await Assert.That(html).Contains("""<section class="live-stream-item" data-live-snapshot="1">""");
         await Assert.That(html).Contains("""<div id="snapshot-body">Snapshot content</div>""");
+    }
+
+    [Test]
+    public async Task RenderAsync_ShouldNotEmitPerSnapshotDisplayStyles(CancellationToken cancellationToken)
+    {
+        using var readingEvents = new WeatherReadingEventBus();
+        var renderer = new LiveFrameStreamRenderer(readingEvents);
+        await using var responseBody = new MemoryStream();
+        using var requestAbort = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/live/test/frame";
+        context.RequestAborted = requestAbort.Token;
+        context.Response.Body = responseBody;
+
+        await renderer.RenderAsync(
+            context,
+            "Live test",
+            1,
+            null,
+            async (output, snapshotCancellationToken) =>
+            {
+                await WriteUtf8Async(
+                    output,
+                    """<div class="snapshot-body">Snapshot content</div>""",
+                    snapshotCancellationToken
+                );
+                requestAbort.CancelAfter(TimeSpan.FromMilliseconds(25));
+            },
+            renderOnReadingEvents: false
+        );
+
+        string html = Encoding.UTF8.GetString(responseBody.ToArray());
+        await Assert.That(html).Contains("""<section class="live-stream-item" data-live-snapshot="1">""");
+        await Assert.That(html).Contains(""".live-snapshot-stream > .live-stream-item { display: block; }""");
+        await Assert
+            .That(html)
+            .Contains(""".live-snapshot-stream > .live-stream-item:has(~ .live-stream-item) { display: none; }""");
+        await Assert.That(html).DoesNotContain("""data-live-snapshot="1"]""");
+    }
+
+    [Test]
+    public async Task CalculateDomRefreshSnapshotCount_ShouldClampToMeasuredDomBudget()
+    {
+        await Assert.That(LiveFrameStreamRenderer.CalculateDomRefreshSnapshotCount(1)).IsEqualTo(180);
+        await Assert.That(LiveFrameStreamRenderer.CalculateDomRefreshSnapshotCount(4L * 1024L * 1024L)).IsEqualTo(24);
     }
 
     [Test]
@@ -154,4 +272,10 @@ public class LiveFrameStreamRendererTests
             false,
             12.5
         );
+
+    private static ValueTask WriteUtf8Async(Stream output, string value, CancellationToken cancellationToken)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(value);
+        return output.WriteAsync(bytes, cancellationToken);
+    }
 }

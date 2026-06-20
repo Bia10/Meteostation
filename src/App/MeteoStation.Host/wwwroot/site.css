@@ -1685,6 +1685,8 @@ tbody tr:hover td {
 #station-tab-analytics:focus-visible ~ .station-tab-list label[for="station-tab-analytics"],
 .station-tab-link:focus-visible,
 .station-chip:focus-visible,
+.chart-scale-input input:focus-visible,
+.chart-scale-input select:focus-visible,
 .station-card-action:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
@@ -1717,6 +1719,24 @@ tbody tr:hover td {
     flex-wrap: wrap;
 }
 
+.station-shell-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+    position: fixed;
+    right: clamp(1rem, 2vw, 2rem);
+    bottom: 1.15rem;
+    z-index: 30;
+    max-width: min(68rem, calc(100vw - 2rem));
+    padding: 0.45rem;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    border-radius: 0.5rem;
+    background: rgba(12, 14, 20, 0.9);
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.34);
+}
+
 .chip-group {
     display: flex;
     gap: 0.45rem;
@@ -1742,6 +1762,70 @@ tbody tr:hover td {
     border-color: rgba(251, 191, 36, 0.42);
     background: rgba(251, 191, 36, 0.11);
     color: var(--amber);
+}
+
+.chart-scale-controls,
+.chart-scale-form {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.chart-axis-label {
+    color: var(--text-secondary);
+    font-size: 0.72rem;
+    font-weight: 900;
+    text-transform: uppercase;
+}
+
+.chart-scale-input {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 2.15rem;
+    padding: 0.25rem 0.55rem;
+    border: 1px solid var(--card-border);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.045);
+}
+
+.chart-scale-input span {
+    color: var(--text-secondary);
+    font-size: 0.72rem;
+    font-weight: 800;
+    text-transform: uppercase;
+}
+
+.chart-scale-input input {
+    width: 5.25rem;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 800;
+}
+
+.chart-scale-input select {
+    min-width: 5.75rem;
+    border: 0;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 800;
+}
+
+.chart-scale-input input:focus-visible,
+.chart-scale-input select:focus-visible {
+    border-radius: 0.35rem;
+}
+
+.chart-scale-submit {
+    cursor: pointer;
+    font-family: inherit;
 }
 
 .station-chart-grid {
@@ -2105,6 +2189,13 @@ tbody tr:hover td {
         font-size: 1.9rem;
     }
 
+    .station-shell-toolbar {
+        inset-inline: 0.75rem;
+        right: 0.75rem;
+        bottom: 0.75rem;
+        justify-content: flex-start;
+    }
+
     .table-scroll table {
         min-width: 36rem;
     }
@@ -2262,9 +2353,15 @@ tbody tr:hover td {
 }
 
 .live-snapshot-stream > .live-stream-item {
-    display: none;
+    display: block;
     grid-area: 1 / 1;
     min-width: 0;
+}
+
+@supports selector(.live-stream-item:has(~ .live-stream-item)) {
+    .live-snapshot-stream > .live-stream-item:has(~ .live-stream-item) {
+        display: none;
+    }
 }
 
 .live-summary-card {

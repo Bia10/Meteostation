@@ -3,10 +3,18 @@
 
 @{
     var stationQuery = Uri.EscapeDataString(Model.StationId);
-    var rangeQuery = Uri.EscapeDataString(Model.Range);
+    var stationPath = $"/stations/{stationQuery}";
+    var rangeQuery = Uri.EscapeDataString(Model.RangeQuery);
+    var timeQuery = BuildTimeQuery(Model.TimeAmount, Model.TimeUnit);
     var metricQuery = Uri.EscapeDataString(Model.ChartMetric);
+    var scaleQuery = Uri.EscapeDataString(Model.ChartScale);
     var tabQuery = Uri.EscapeDataString(Model.ActiveTab);
-    var detailFrameHref = $"/live/stations/{stationQuery}/detail?range={rangeQuery}&metric={metricQuery}&tab={tabQuery}";
+    var timeAmountValue = Model.TimeAmount ?? string.Empty;
+    var timeUnitValue = Model.TimeUnit ?? "h";
+    var chartYMinValue = FormatScaleInput(Model.ChartYMin);
+    var chartYMaxValue = FormatScaleInput(Model.ChartYMax);
+    var scaleBoundsQuery = BuildScaleBoundsQuery(Model.ChartYMin, Model.ChartYMax);
+    var detailFrameHref = $"/live/stations/{stationQuery}/detail?range={rangeQuery}{timeQuery}&metric={metricQuery}&scale={scaleQuery}{scaleBoundsQuery}&tab={tabQuery}";
     var detailFrameClass = string.Create(
         CultureInfo.InvariantCulture,
         $"live-frame live-station-detail-frame tab-{Model.ActiveTab}"
@@ -15,8 +23,76 @@
 
 <section class="station-live-page" aria-label="Station @Model.StationId">
     <iframe class="@detailFrameClass" name="station-detail-frame" src="@detailFrameHref" title="Station @Model.StationId detail" scrolling="no"></iframe>
+    <section class="station-shell-toolbar" aria-label="Chart scale controls">
+        <form class="chart-scale-form" method="get" action="@stationPath" aria-label="Custom time scale">
+            <span class="chart-axis-label">X Axis</span>
+            <input type="hidden" name="range" value="custom" />
+            <input type="hidden" name="metric" value="@Model.ChartMetric" />
+            <input type="hidden" name="scale" value="@Model.ChartScale" />
+            <input type="hidden" name="yMin" value="@chartYMinValue" />
+            <input type="hidden" name="yMax" value="@chartYMaxValue" />
+            <input type="hidden" name="tab" value="charts" />
+            <label class="chart-scale-input">
+                <span>Time</span>
+                <input type="number" name="timeAmount" value="@timeAmountValue" min="0.001" step="any" inputmode="decimal" />
+            </label>
+            <label class="chart-scale-input">
+                <span>Unit</span>
+                <select name="timeUnit">
+                    <option value="m" selected='@(timeUnitValue == "m")'>Minutes</option>
+                    <option value="h" selected='@(timeUnitValue == "h")'>Hours</option>
+                    <option value="d" selected='@(timeUnitValue == "d")'>Days</option>
+                </select>
+            </label>
+            <button class="@TimeScaleButtonClass(Model)" type="submit">Apply Time</button>
+        </form>
+
+        <form class="chart-scale-form" method="get" action="@stationPath" aria-label="Custom value scale">
+            <span class="chart-axis-label">Y Axis</span>
+            <input type="hidden" name="range" value="@Model.RangeQuery" />
+            <input type="hidden" name="timeAmount" value="@timeAmountValue" />
+            <input type="hidden" name="timeUnit" value="@timeUnitValue" />
+            <input type="hidden" name="metric" value="@Model.ChartMetric" />
+            <input type="hidden" name="scale" value="custom" />
+            <input type="hidden" name="tab" value="charts" />
+            <label class="chart-scale-input">
+                <span>Min</span>
+                <input type="number" name="yMin" value="@chartYMinValue" step="any" inputmode="decimal" />
+            </label>
+            <label class="chart-scale-input">
+                <span>Max</span>
+                <input type="number" name="yMax" value="@chartYMaxValue" step="any" inputmode="decimal" />
+            </label>
+            <button class="@ValueScaleButtonClass(Model)" type="submit">Apply Y</button>
+        </form>
+    </section>
 </section>
 
 @functions {
     public LayoutView LayoutModel => new("Station detail", Model.GeneratedAtUtc, 0, "/stations", Model.TextGlowEnabled);
+
+    private static string BuildScaleBoundsQuery(double? yMin, double? yMax) =>
+        yMin is double minimum && yMax is double maximum
+            ? string.Create(
+                CultureInfo.InvariantCulture,
+                $"&yMin={Uri.EscapeDataString(minimum.ToString("G17", CultureInfo.InvariantCulture))}&yMax={Uri.EscapeDataString(maximum.ToString("G17", CultureInfo.InvariantCulture))}"
+            )
+            : string.Empty;
+
+    private static string BuildTimeQuery(string? timeAmount, string? timeUnit) =>
+        timeAmount is not null && timeUnit is not null
+            ? string.Create(
+                CultureInfo.InvariantCulture,
+                $"&timeAmount={Uri.EscapeDataString(timeAmount)}&timeUnit={Uri.EscapeDataString(timeUnit)}"
+            )
+            : string.Empty;
+
+    private static string FormatScaleInput(double? value) =>
+        value is double concreteValue ? concreteValue.ToString("0.###", CultureInfo.InvariantCulture) : string.Empty;
+
+    private static string TimeScaleButtonClass(StationDetailShellView view) =>
+        view.RangeQuery == "custom" ? "station-chip chart-scale-submit is-active" : "station-chip chart-scale-submit";
+
+    private static string ValueScaleButtonClass(StationDetailShellView view) =>
+        view.ChartScale == "custom" ? "station-chip chart-scale-submit is-active" : "station-chip chart-scale-submit";
 }

@@ -40,7 +40,12 @@ public static class StationEndpoints
             async (
                 string stationId,
                 string? range,
+                string? timeAmount,
+                string? timeUnit,
                 string? metric,
+                string? scale,
+                string? yMin,
+                string? yMax,
                 string? tab,
                 IMeteoStationSettings settings,
                 IReadingStore readings,
@@ -57,7 +62,19 @@ public static class StationEndpoints
 
                 await settings.InitializeAsync(ct);
                 bool textGlowEnabled = settings.Current.Ui.TextGlowEnabled;
-                var model = await StationDetailQuery.LoadShellAsync(stationId, range, metric, tab, readings, ct);
+                var model = await StationDetailQuery.LoadShellAsync(
+                    stationId,
+                    range,
+                    timeAmount,
+                    timeUnit,
+                    metric,
+                    scale,
+                    yMin,
+                    yMax,
+                    tab,
+                    readings,
+                    ct
+                );
                 if (model is null)
                 {
                     context.Response.StatusCode = StatusCodes.Status404NotFound;

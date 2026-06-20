@@ -5,7 +5,13 @@ public sealed record StationDetailShellView(
     bool TextGlowEnabled,
     string StationId,
     string Range,
+    string RangeQuery,
+    string? TimeAmount,
+    string? TimeUnit,
     string ChartMetric,
+    string ChartScale,
+    double? ChartYMin,
+    double? ChartYMax,
     string ActiveTab
 );
 
@@ -13,8 +19,15 @@ public sealed record StationDetailView(
     DateTimeOffset GeneratedAtUtc,
     string StationId,
     string Range,
+    string RangeQuery,
+    string? TimeAmount,
+    string? TimeUnit,
     string ChartMetric,
+    string ChartScale,
+    double? ChartYMin,
+    double? ChartYMax,
     StationChartMetricView[] ChartMetrics,
+    StationChartScaleView[] ChartScales,
     string ActiveTab,
     StationLatestView Latest,
     StationLatestView[] Readings,
@@ -27,3 +40,5 @@ public sealed record StationDetailView(
 );
 
 public readonly record struct StationChartMetricView(string Metric, string Label);
+
+public readonly record struct StationChartScaleView(string Scale, string Label);
