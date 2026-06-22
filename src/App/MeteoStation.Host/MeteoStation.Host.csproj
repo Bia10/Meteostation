@@ -9,9 +9,20 @@
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(PublishAot)' == 'true'">
-    <!-- UnitsNet is pulled by Iot.Device.Bindings and emits a trim warning from its UnitConverter reflection path. -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2075;IL2104</WarningsNotAsErrors>
+    <!-- Surface the exact UnitsNet trim warning instead of the aggregate IL2104 wrapper. -->
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <!-- UnitsNet's default conversion bootstrap is reflection-based and not annotated for Native AOT. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2075</WarningsNotAsErrors>
+    <!-- Keep the production artifact lean; symbols remain available in artifacts/bin if we need them. -->
+    <DebuggerSupport>false</DebuggerSupport>
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+    <PublishDocumentationFiles>false</PublishDocumentationFiles>
   </PropertyGroup>
+
+  <ItemGroup Condition="'$(PublishAot)' == 'true'">
+    <!-- UnitsNet registers built-in conversions via reflection over generated quantity types. -->
+    <TrimmerRootDescriptor Include="$(MSBuildThisFileDirectory)UnitsNet.TrimRoots.xml" />
+  </ItemGroup>
 
   <ItemGroup>
     <Content Update="wwwroot\**" CopyToOutputDirectory="PreserveNewest" />
@@ -59,4 +70,22 @@
       Condition="Exists('$(PkgCsSqlite_Native)\runtimes\$(RuntimeIdentifier)\native\sqlite3.dll')"
     />
   </ItemGroup>
+
+  <Target
+    Name="PrunePublishPayload"
+    AfterTargets="ComputeResolvedFilesToPublishList"
+    Condition="'$(PublishAot)' == 'true'"
+  >
+    <ItemGroup>
+      <ResolvedFileToPublish
+        Remove="@(ResolvedFileToPublish)"
+        Condition="
+          '%(ResolvedFileToPublish.Extension)' == '.pdb'
+          or '%(ResolvedFileToPublish.RelativePath)' == 'appsettings.Development.json'
+          or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('artifacts/'))
+          or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('artifacts\'))
+        "
+      />
+    </ItemGroup>
+  </Target>
 </Project>
