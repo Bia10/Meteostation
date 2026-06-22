@@ -11,7 +11,7 @@ internal static class EnumStringCache
         kind switch
         {
             SensorKind.Bme680 => "Bme680",
-            _ => kind.ToString(),
+            _ => ThrowUnsupportedSensorKind(kind),
         };
 
     public static string ToCachedString(this ReadingQuality quality) =>
@@ -22,15 +22,19 @@ internal static class EnumStringCache
             ReadingQuality.Suspicious => "Suspicious",
             ReadingQuality.Failed => "Failed",
             ReadingQuality.Partial => "Partial",
-            _ => quality.ToString(),
+            _ => ThrowUnsupportedReadingQuality(quality),
         };
 
     public static string ToCachedString(this SensorState state) =>
         state switch
         {
+            SensorState.Unknown => "Unknown",
             SensorState.Healthy => "Healthy",
+            SensorState.Warmup => "Warmup",
+            SensorState.Degraded => "Degraded",
             SensorState.Offline => "Offline",
-            _ => state.ToString(),
+            SensorState.Missing => "Missing",
+            _ => ThrowUnsupportedSensorState(state),
         };
 
     public static string ToCachedString(this AlertSeverity severity) =>
@@ -39,7 +43,7 @@ internal static class EnumStringCache
             AlertSeverity.Info => "Info",
             AlertSeverity.Warning => "Warning",
             AlertSeverity.Critical => "Critical",
-            _ => severity.ToString(),
+            _ => ThrowUnsupportedAlertSeverity(severity),
         };
 
     public static ReadingQuality ParseReadingQuality(string val) =>
@@ -50,15 +54,19 @@ internal static class EnumStringCache
             "Suspicious" => ReadingQuality.Suspicious,
             "Failed" => ReadingQuality.Failed,
             "Partial" => ReadingQuality.Partial,
-            _ => Enum.Parse<ReadingQuality>(val),
+            _ => ThrowUnsupportedReadingQuality(val),
         };
 
     public static SensorState ParseSensorState(string val) =>
         val switch
         {
+            "Unknown" => SensorState.Unknown,
             "Healthy" => SensorState.Healthy,
+            "Warmup" => SensorState.Warmup,
+            "Degraded" => SensorState.Degraded,
             "Offline" => SensorState.Offline,
-            _ => Enum.Parse<SensorState>(val),
+            "Missing" => SensorState.Missing,
+            _ => ThrowUnsupportedSensorState(val),
         };
 
     public static AlertSeverity ParseAlertSeverity(string val) =>
@@ -67,6 +75,27 @@ internal static class EnumStringCache
             "Info" => AlertSeverity.Info,
             "Warning" => AlertSeverity.Warning,
             "Critical" => AlertSeverity.Critical,
-            _ => Enum.Parse<AlertSeverity>(val),
+            _ => ThrowUnsupportedAlertSeverity(val),
         };
+
+    private static string ThrowUnsupportedSensorKind(SensorKind kind) =>
+        throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported sensor kind.");
+
+    private static string ThrowUnsupportedReadingQuality(ReadingQuality quality) =>
+        throw new ArgumentOutOfRangeException(nameof(quality), quality, "Unsupported reading quality.");
+
+    private static string ThrowUnsupportedSensorState(SensorState state) =>
+        throw new ArgumentOutOfRangeException(nameof(state), state, "Unsupported sensor state.");
+
+    private static string ThrowUnsupportedAlertSeverity(AlertSeverity severity) =>
+        throw new ArgumentOutOfRangeException(nameof(severity), severity, "Unsupported alert severity.");
+
+    private static ReadingQuality ThrowUnsupportedReadingQuality(string value) =>
+        throw new FormatException($"Unsupported reading quality '{value}'.");
+
+    private static SensorState ThrowUnsupportedSensorState(string value) =>
+        throw new FormatException($"Unsupported sensor state '{value}'.");
+
+    private static AlertSeverity ThrowUnsupportedAlertSeverity(string value) =>
+        throw new FormatException($"Unsupported alert severity '{value}'.");
 }

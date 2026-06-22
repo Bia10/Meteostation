@@ -1,25 +1,28 @@
 using System.Collections.Generic;
-using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
+using CsSqlite;
 using MeteoStation.Abstractions.Status;
 using MeteoStation.Abstractions.Storage;
 
 namespace MeteoStation.Storage.Sqlite;
 
-public sealed class SqliteFailureStore : IFailureStore
+public sealed class SqliteFailureStore(SqliteConnectionFactory factory) : IFailureStore
 {
-    private readonly SqliteConnectionFactory _factory;
+    private readonly SqliteConnectionFactory _factory = factory;
     private readonly StringPool _pool = new();
-
-    public SqliteFailureStore(SqliteConnectionFactory factory) => _factory = factory;
 
     public ValueTask<FailureEvent[]> GetRecentAsync(int limit, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        using var connection = _factory.Create();
-        connection.OpenAndConfigure();
+        int boundedLimit = SqliteQueryLimits.Clamp(limit);
+        if (boundedLimit == 0)
+        {
+            return ValueTask.FromResult<FailureEvent[]>([]);
+        }
+
+        using var connection = _factory.CreateOpen();
         using var command = connection.CreateCommand(
             """
 SELECT id, station_id, adapter_serial, i2c_address, observed_at_utc, state, category, message, consecutive_failures, last_success_utc
@@ -28,29 +31,8 @@ ORDER BY observed_at_utc DESC, id DESC
 LIMIT $limit;
 """
         );
-        command.Parameters.Add("$limit", limit);
-        List<FailureEvent> failures = new(limit);
-        using var reader = command.ExecuteReader();
-        while (reader.Read())
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            failures.Add(
-                new FailureEvent(
-                    reader.GetInt64(0),
-                    reader.GetPooledString(1, _pool),
-                    reader.GetPooledString(2, _pool),
-                    (byte)reader.GetInt(3),
-                    reader.GetDateTimeOffset(4),
-                    EnumStringCache.ParseSensorState(reader.GetPooledString(5, _pool)),
-                    reader.GetPooledString(6, _pool),
-                    reader.GetPooledString(7, _pool),
-                    reader.GetInt(8),
-                    reader.GetDateTimeOffsetOrNull(9)
-                )
-            );
-        }
-
-        return ValueTask.FromResult<FailureEvent[]>([.. failures]);
+        command.Parameters.Add("$limit", boundedLimit);
+        return ValueTask.FromResult<FailureEvent[]>(ReadAll(command, boundedLimit, cancellationToken));
     }
 
     public ValueTask<FailureEvent[]> QueryAsync(
@@ -63,8 +45,13 @@ LIMIT $limit;
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        using var connection = _factory.Create();
-        connection.OpenAndConfigure();
+        int boundedLimit = SqliteQueryLimits.Clamp(limit);
+        if (boundedLimit == 0)
+        {
+            return ValueTask.FromResult<FailureEvent[]>([]);
+        }
+
+        using var connection = _factory.CreateOpen();
         using var command = connection.CreateCommand(
             stationId is null
                 ? """
@@ -87,31 +74,38 @@ LIMIT $limit;
             command.Parameters.Add("$station_id", stationId);
         }
 
-        command.Parameters.Add("$from", fromUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
-        command.Parameters.Add("$to", toUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
-        command.Parameters.Add("$limit", limit);
+        command.Parameters.AddUtcIso("$from", fromUtc);
+        command.Parameters.AddUtcIso("$to", toUtc);
+        command.Parameters.Add("$limit", boundedLimit);
 
-        List<FailureEvent> failures = new(limit);
+        return ValueTask.FromResult<FailureEvent[]>(ReadAll(command, boundedLimit, cancellationToken));
+    }
+
+    private FailureEvent[] ReadAll(SqliteCommand command, int capacity, CancellationToken cancellationToken)
+    {
+        var failures = new List<FailureEvent>(capacity);
+        cancellationToken.ThrowIfCancellationRequested();
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            failures.Add(
-                new FailureEvent(
-                    reader.GetInt64(0),
-                    reader.GetPooledString(1, _pool),
-                    reader.GetPooledString(2, _pool),
-                    (byte)reader.GetInt(3),
-                    reader.GetDateTimeOffset(4),
-                    EnumStringCache.ParseSensorState(reader.GetPooledString(5, _pool)),
-                    reader.GetPooledString(6, _pool),
-                    reader.GetPooledString(7, _pool),
-                    reader.GetInt(8),
-                    reader.GetDateTimeOffsetOrNull(9)
-                )
-            );
+            failures.Add(ReadRow(reader));
         }
 
-        return ValueTask.FromResult<FailureEvent[]>([.. failures]);
+        return [.. failures];
     }
+
+    private FailureEvent ReadRow(SqliteReader reader) =>
+        new(
+            reader.GetInt64(0),
+            reader.GetPooledString(1, _pool),
+            reader.GetPooledString(2, _pool),
+            (byte)reader.GetInt(3),
+            reader.GetDateTimeOffset(4),
+            EnumStringCache.ParseSensorState(reader.GetPooledString(5, _pool)),
+            reader.GetPooledString(6, _pool),
+            reader.GetPooledString(7, _pool),
+            reader.GetInt(8),
+            reader.GetDateTimeOffsetOrNull(9)
+        );
 }

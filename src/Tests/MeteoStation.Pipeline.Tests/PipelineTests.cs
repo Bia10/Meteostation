@@ -19,6 +19,7 @@ public class PipelineTests
     {
         public List<ProcessedWeatherReading> Appended { get; } = new();
         public bool FailAppend { get; set; }
+        public bool FailClosestPressureRead { get; set; }
 
         public ValueTask InitializeAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
 
@@ -54,7 +55,15 @@ public class PipelineTests
             DateTimeOffset targetTime,
             TimeSpan maxDifference,
             CancellationToken cancellationToken
-        ) => ValueTask.FromResult<(double PressureHPa, DateTimeOffset ObservedAtUtc)?>(null);
+        )
+        {
+            if (FailClosestPressureRead)
+            {
+                throw new InvalidOperationException("Closest pressure lookup failed.");
+            }
+
+            return ValueTask.FromResult<(double PressureHPa, DateTimeOffset ObservedAtUtc)?>(null);
+        }
     }
 
     private class FakeAlertStore : IAlertStore
@@ -89,9 +98,15 @@ public class PipelineTests
     private class FakeFallbackWriter : IFallbackReadingStore
     {
         public List<ProcessedWeatherReading> Appended { get; } = new();
+        public bool FailAppend { get; set; }
 
         public ValueTask AppendAsync(ProcessedWeatherReading reading, CancellationToken cancellationToken)
         {
+            if (FailAppend)
+            {
+                throw new InvalidOperationException("Fallback append failed.");
+            }
+
             Appended.Add(reading);
             return ValueTask.CompletedTask;
         }
@@ -197,7 +212,7 @@ public class PipelineTests
     }
 
     [Test]
-    public async Task Pipeline_ShouldNotPublish_WhenDurableAppendFails(CancellationToken cancellationToken)
+    public async Task Pipeline_ShouldPublish_WhenDurableAppendFails(CancellationToken cancellationToken)
     {
         // Arrange
         var readings = new FakeReadingStore { FailAppend = true };
@@ -238,11 +253,12 @@ public class PipelineTests
         // Assert
         await Assert.That(readings.Appended).IsEmpty();
         await Assert.That(fallback.Appended).Count().IsEqualTo(1);
-        await Assert.That(readingEvents.Readings.TryRead(out _)).IsFalse();
+        var published = await ReadPublishedReadingAsync(readingEvents, cancellationToken);
+        await Assert.That(published.Endpoint.StationId).IsEqualTo("station1");
     }
 
     [Test]
-    public async Task Pipeline_ShouldNotRecordAlerts_WhenDurableAppendFails(CancellationToken cancellationToken)
+    public async Task Pipeline_ShouldRecordAlerts_WhenDurableAppendFails(CancellationToken cancellationToken)
     {
         // Arrange
         var readings = new FakeReadingStore { FailAppend = true };
@@ -282,7 +298,41 @@ public class PipelineTests
 
         // Assert
         await Assert.That(fallback.Appended).Count().IsEqualTo(1);
-        await Assert.That(alerts.Appended).IsEmpty();
+        await Assert.That(alerts.Appended).Count().IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Pipeline_ShouldContinue_WhenPressureTrendLookupFails(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var readings = new FakeReadingStore { FailClosestPressureRead = true };
+        var alerts = new FakeAlertStore();
+        var fallback = new FakeFallbackWriter();
+
+        var validator = new TelemetryValidator();
+        var enricher = new TelemetryEnricher(validator);
+        using var readingEvents = new WeatherReadingEventBus();
+
+        var pipeline = new TelemetryPipeline(
+            readings,
+            alerts,
+            Array.Empty<IWeatherRule>(),
+            enricher,
+            fallback,
+            readingEvents,
+            NullLogger<TelemetryPipeline>.Instance
+        );
+
+        var endpoint = new SensorEndpoint("station1", "loc", null, "123", "name", 0x76, SensorKind.Bme680);
+
+        // Act
+        await pipeline.ProcessAsync(endpoint, CreateRawReading(25.0), 1, false, cancellationToken);
+
+        // Assert
+        await Assert.That(readings.Appended).Count().IsEqualTo(1);
+        await Assert.That(readings.Appended[0].PressureTrendHPa1h).IsNull();
+        var published = await ReadPublishedReadingAsync(readingEvents, cancellationToken);
+        await Assert.That(published.PressureTrendHPa1h).IsNull();
     }
 
     [Test]
@@ -322,20 +372,10 @@ public class PipelineTests
         );
 
         // Act
-        bool alertAppendFailed = false;
-        try
-        {
-            await pipeline.ProcessAsync(endpoint, raw, 1, false, cancellationToken);
-        }
-        catch (InvalidOperationException ex) when (ex.Message == "Alert append failed.")
-        {
-            alertAppendFailed = true;
-        }
-
+        await pipeline.ProcessAsync(endpoint, raw, 1, false, cancellationToken);
         await pipeline.ProcessAsync(endpoint, raw, 2, false, cancellationToken);
 
         // Assert
-        await Assert.That(alertAppendFailed).IsTrue();
         await Assert.That(alerts.Appended).Count().IsEqualTo(1);
         await Assert.That(alerts.Appended[0].RuleName).IsEqualTo("AlwaysTriggered");
     }

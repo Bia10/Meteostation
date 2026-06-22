@@ -39,15 +39,35 @@ public sealed class TelemetryPipeline(
         CancellationToken cancellationToken
     )
     {
-        double? pressureTrend = await CalculatePressureTrendAsync(endpoint, raw, cancellationToken);
+        double? pressureTrend = await TryCalculatePressureTrendAsync(endpoint, raw, cancellationToken);
         var processed = _enricher.Enrich(endpoint, in raw, sampleIndex, isWarmup, pressureTrend);
-        if (!await TryAppendReadingAsync(endpoint.StationId, processed, cancellationToken))
-        {
-            return;
-        }
-
+        await AppendReadingAsync(endpoint.StationId, processed, cancellationToken);
         _readingEvents.Publish(in processed);
         await ApplyRulesAsync(endpoint.StationId, processed, cancellationToken);
+    }
+
+    private async ValueTask<double?> TryCalculatePressureTrendAsync(
+        SensorEndpoint endpoint,
+        RawBme680Reading raw,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            return await CalculatePressureTrendAsync(endpoint, raw, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.ZLogDebug(
+                ex,
+                $"Failed to calculate pressure trend for station {endpoint.StationId}. Continuing without a stored trend reference."
+            );
+            return null;
+        }
     }
 
     private async ValueTask<double?> CalculatePressureTrendAsync(
@@ -78,7 +98,7 @@ public sealed class TelemetryPipeline(
         return timeDiffHours > 0 ? (raw.PressureHPa - closestPressure) / timeDiffHours : null;
     }
 
-    private async ValueTask<bool> TryAppendReadingAsync(
+    private async ValueTask AppendReadingAsync(
         string stationId,
         ProcessedWeatherReading processed,
         CancellationToken cancellationToken
@@ -87,7 +107,7 @@ public sealed class TelemetryPipeline(
         try
         {
             await _readings.AppendAsync(processed, cancellationToken);
-            return true;
+            return;
         }
         catch (OperationCanceledException)
         {
@@ -97,8 +117,6 @@ public sealed class TelemetryPipeline(
         {
             await AppendFallbackReadingAsync(stationId, processed, ex, cancellationToken);
         }
-
-        return false;
     }
 
     private async ValueTask AppendFallbackReadingAsync(
@@ -146,14 +164,9 @@ public sealed class TelemetryPipeline(
                     continue;
                 }
 
-                try
-                {
-                    await RecordTriggeredAlertAsync(stationId, result, now, cancellationToken);
-                }
-                catch
+                if (!await TryRecordTriggeredAlertAsync(stationId, result, now, cancellationToken))
                 {
                     _activeAlerts.TryRemove(key, out _);
-                    throw;
                 }
 
                 continue;
@@ -166,28 +179,44 @@ public sealed class TelemetryPipeline(
         }
     }
 
-    private async ValueTask RecordTriggeredAlertAsync(
+    private async ValueTask<bool> TryRecordTriggeredAlertAsync(
         string stationId,
         RuleResult result,
         DateTimeOffset observedAtUtc,
         CancellationToken cancellationToken
     )
     {
-        await _alerts.AppendAsync(
-            new AlertEvent(
-                Id: 0,
-                stationId,
-                observedAtUtc,
-                result.Severity,
-                result.RuleName,
-                result.Message,
-                result.Value,
-                result.Threshold
-            ),
-            cancellationToken
-        );
+        try
+        {
+            await _alerts.AppendAsync(
+                new AlertEvent(
+                    Id: 0,
+                    stationId,
+                    observedAtUtc,
+                    result.Severity,
+                    result.RuleName,
+                    result.Message,
+                    result.Value,
+                    result.Threshold
+                ),
+                cancellationToken
+            );
 
-        LogTriggeredRule(stationId, result);
+            LogTriggeredRule(stationId, result);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.ZLogError(
+                ex,
+                $"Failed to record alert {result.RuleName} for station {stationId}. The rule will retry on the next triggered sample."
+            );
+            return false;
+        }
     }
 
     private void LogTriggeredRule(string stationId, RuleResult result)

@@ -24,8 +24,7 @@ public sealed class StorageHealthCheck : IHealthCheck
 
         try
         {
-            using var connection = _factory.Create();
-            connection.OpenAndConfigure();
+            using var connection = _factory.CreateOpen();
             using var command = connection.CreateCommand("SELECT 1;");
             using var reader = command.ExecuteReader();
             if (reader.Read())

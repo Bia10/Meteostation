@@ -6,36 +6,29 @@ using Microsoft.Extensions.Options;
 
 namespace MeteoStation.Storage.Sqlite;
 
-public sealed class SqliteMeteoStationSettings : IMeteoStationSettings
+public sealed class SqliteMeteoStationSettings(
+    SqliteConnectionFactory factory,
+    SqliteSchemaInitializer initializer,
+    IOptions<MeteoStationOptions> startupOptions
+) : IMeteoStationSettings, IDisposable, IAsyncDisposable
 {
     private const string SettingsKey = "runtime";
 
-    private readonly SqliteConnectionFactory _factory;
-    private readonly SqliteSchemaInitializer _initializer;
-    private readonly MeteoStationOptions _startupOptions;
+    private readonly SqliteConnectionFactory _factory = factory;
+    private readonly SqliteSchemaInitializer _initializer = initializer;
+    private readonly MeteoStationOptions _startupOptions = startupOptions.Value;
     private readonly SemaphoreSlim _initializeLock = new(1, 1);
     private readonly Lock _stateLock = new();
     private bool _initialized;
-    private MeteoStationRuntimeSettings _current;
-    private DateTimeOffset _updatedAtUtc;
-
-    public SqliteMeteoStationSettings(
-        SqliteConnectionFactory factory,
-        SqliteSchemaInitializer initializer,
-        IOptions<MeteoStationOptions> startupOptions
-    )
-    {
-        _factory = factory;
-        _initializer = initializer;
-        _startupOptions = startupOptions.Value;
-        _current = MeteoStationRuntimeSettings.FromOptions(_startupOptions);
-        _updatedAtUtc = DateTimeOffset.UtcNow;
-    }
+    private int _disposeState;
+    private MeteoStationRuntimeSettings _current = MeteoStationRuntimeSettings.FromOptions(startupOptions.Value);
+    private DateTimeOffset _updatedAtUtc = DateTimeOffset.UtcNow;
 
     public MeteoStationRuntimeSettings Current
     {
         get
         {
+            ThrowIfDisposed();
             lock (_stateLock)
             {
                 return _current.Clone();
@@ -47,6 +40,7 @@ public sealed class SqliteMeteoStationSettings : IMeteoStationSettings
     {
         get
         {
+            ThrowIfDisposed();
             lock (_stateLock)
             {
                 return _updatedAtUtc;
@@ -54,9 +48,37 @@ public sealed class SqliteMeteoStationSettings : IMeteoStationSettings
         }
     }
 
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposeState, 1) != 0)
+        {
+            return;
+        }
+
+        _initializeLock.Wait();
+        _initializeLock.Release();
+        _initializeLock.Dispose();
+        GC.SuppressFinalize(this);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposeState, 1) != 0)
+        {
+            return;
+        }
+
+        await _initializeLock.WaitAsync();
+        _initializeLock.Release();
+        _initializeLock.Dispose();
+
+        GC.SuppressFinalize(this);
+    }
+
     public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
-        if (_initialized)
+        ThrowIfDisposed();
+        if (Volatile.Read(ref _initialized))
         {
             return;
         }
@@ -70,8 +92,8 @@ public sealed class SqliteMeteoStationSettings : IMeteoStationSettings
             }
 
             await _initializer.InitializeAsync(cancellationToken);
-            await LoadAsync(cancellationToken);
-            _initialized = true;
+            _ = LoadCore(cancellationToken);
+            Volatile.Write(ref _initialized, true);
         }
         finally
         {
@@ -79,10 +101,100 @@ public sealed class SqliteMeteoStationSettings : IMeteoStationSettings
         }
     }
 
-    public ValueTask<MeteoStationRuntimeSettings> LoadAsync(CancellationToken cancellationToken)
+    public async ValueTask<MeteoStationRuntimeSettings> LoadAsync(CancellationToken cancellationToken)
     {
-        using var connection = _factory.Create();
-        connection.OpenAndConfigure();
+        ThrowIfDisposed();
+        if (!Volatile.Read(ref _initialized))
+        {
+            await InitializeAsync(cancellationToken);
+            return Current;
+        }
+
+        return LoadCore(cancellationToken);
+    }
+
+    public async ValueTask ApplyAsync(MeteoStationRuntimeSettings settings, CancellationToken cancellationToken)
+    {
+        ThrowIfDisposed();
+        await InitializeAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        settings = Normalize(settings);
+        string valueJson = JsonSerializer.Serialize(
+            settings,
+            SqliteSettingsJsonContext.Default.MeteoStationRuntimeSettings
+        );
+        var updatedAtUtc = DateTimeOffset.UtcNow;
+
+        using var connection = _factory.CreateOpen();
+        using var command = connection.CreateCommand(
+            """
+INSERT INTO app_settings (key, value_json, updated_at_utc)
+VALUES ($key, $value_json, $updated_at_utc)
+ON CONFLICT(key) DO UPDATE SET
+    value_json = $value_json,
+    updated_at_utc = $updated_at_utc;
+"""
+        );
+        command.Parameters.Add("$key", SettingsKey);
+        command.Parameters.Add("$value_json", valueJson);
+        command.Parameters.AddUtcIso("$updated_at_utc", updatedAtUtc);
+        command.ExecuteNonQuery();
+
+        UpdateState(settings, updatedAtUtc);
+    }
+
+    private MeteoStationRuntimeSettings Normalize(MeteoStationRuntimeSettings settings)
+    {
+        var defaults = MeteoStationRuntimeSettings.FromOptions(_startupOptions);
+
+        var normalizedAdapters = new RuntimeAdapterSettings[defaults.Adapters.Length];
+        for (int adapterIndex = 0; adapterIndex < defaults.Adapters.Length; adapterIndex++)
+        {
+            RuntimeAdapterSettings adapter = defaults.Adapters[adapterIndex];
+            RuntimeAdapterSettings? persisted = FindPersistedAdapter(settings.Adapters, adapter.Serial);
+            normalizedAdapters[adapterIndex] = new RuntimeAdapterSettings
+            {
+                Name = string.IsNullOrWhiteSpace(persisted?.Name) ? adapter.Name : persisted.Name,
+                Serial = adapter.Serial,
+                I2cFrequencyKHz = persisted?.I2cFrequencyKHz ?? adapter.I2cFrequencyKHz,
+                PeriodMs = persisted?.PeriodMs ?? adapter.PeriodMs,
+            };
+        }
+
+        return new MeteoStationRuntimeSettings
+        {
+            Acquisition = settings.Acquisition ?? defaults.Acquisition,
+            Rules = settings.Rules ?? defaults.Rules,
+            Ui = settings.Ui ?? defaults.Ui,
+            Adapters = normalizedAdapters,
+        };
+    }
+
+    private static RuntimeAdapterSettings? FindPersistedAdapter(RuntimeAdapterSettings[] adapters, string serial)
+    {
+        if (string.IsNullOrWhiteSpace(serial))
+        {
+            return null;
+        }
+
+        for (int adapterIndex = adapters.Length - 1; adapterIndex >= 0; adapterIndex--)
+        {
+            var adapter = adapters[adapterIndex];
+            if (string.Equals(adapter.Serial, serial, StringComparison.OrdinalIgnoreCase))
+            {
+                return adapter;
+            }
+        }
+
+        return null;
+    }
+
+    private MeteoStationRuntimeSettings LoadCore(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using var connection = _factory.CreateOpen();
         using var command = connection.CreateCommand(
             """
 SELECT value_json, updated_at_utc
@@ -112,42 +224,12 @@ WHERE key = $key;
         }
 
         settings = Normalize(settings);
-        lock (_stateLock)
-        {
-            _current = settings.Clone();
-            _updatedAtUtc = updatedAtUtc;
-        }
-
-        return ValueTask.FromResult(settings.Clone());
+        UpdateState(settings, updatedAtUtc);
+        return settings.Clone();
     }
 
-    public async ValueTask ApplyAsync(MeteoStationRuntimeSettings settings, CancellationToken cancellationToken)
+    private void UpdateState(MeteoStationRuntimeSettings settings, DateTimeOffset updatedAtUtc)
     {
-        await InitializeAsync(cancellationToken);
-
-        settings = Normalize(settings);
-        string valueJson = JsonSerializer.Serialize(
-            settings,
-            SqliteSettingsJsonContext.Default.MeteoStationRuntimeSettings
-        );
-        var updatedAtUtc = DateTimeOffset.UtcNow;
-
-        using var connection = _factory.Create();
-        connection.OpenAndConfigure();
-        using var command = connection.CreateCommand(
-            """
-INSERT INTO app_settings (key, value_json, updated_at_utc)
-VALUES ($key, $value_json, $updated_at_utc)
-ON CONFLICT(key) DO UPDATE SET
-    value_json = $value_json,
-    updated_at_utc = $updated_at_utc;
-"""
-        );
-        command.Parameters.Add("$key", SettingsKey);
-        command.Parameters.Add("$value_json", valueJson);
-        command.Parameters.Add("$updated_at_utc", updatedAtUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
-        command.ExecuteNonQuery();
-
         lock (_stateLock)
         {
             _current = settings.Clone();
@@ -155,37 +237,5 @@ ON CONFLICT(key) DO UPDATE SET
         }
     }
 
-    private MeteoStationRuntimeSettings Normalize(MeteoStationRuntimeSettings settings)
-    {
-        var defaults = MeteoStationRuntimeSettings.FromOptions(_startupOptions);
-        Dictionary<string, RuntimeAdapterSettings> persistedAdapters = new(StringComparer.OrdinalIgnoreCase);
-        foreach (var adapter in settings.Adapters)
-        {
-            if (!string.IsNullOrWhiteSpace(adapter.Serial))
-            {
-                persistedAdapters[adapter.Serial] = adapter;
-            }
-        }
-
-        return new MeteoStationRuntimeSettings
-        {
-            Acquisition = settings.Acquisition ?? defaults.Acquisition,
-            Rules = settings.Rules ?? defaults.Rules,
-            Ui = settings.Ui ?? defaults.Ui,
-            Adapters =
-            [
-                .. defaults.Adapters.Select(adapter =>
-                {
-                    persistedAdapters.TryGetValue(adapter.Serial, out var persisted);
-                    return new RuntimeAdapterSettings
-                    {
-                        Name = string.IsNullOrWhiteSpace(persisted?.Name) ? adapter.Name : persisted.Name,
-                        Serial = adapter.Serial,
-                        I2cFrequencyKHz = persisted?.I2cFrequencyKHz ?? adapter.I2cFrequencyKHz,
-                        PeriodMs = persisted?.PeriodMs ?? adapter.PeriodMs,
-                    };
-                }),
-            ],
-        };
-    }
+    private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposeState) != 0, this);
 }

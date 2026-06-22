@@ -15,7 +15,7 @@ public static class SqliteServiceCollectionExtensions
         services.AddSingleton<IStatusStore, SqliteStatusStore>();
         services.AddSingleton<IFailureStore, SqliteFailureStore>();
         services.AddSingleton<IMeteoStationSettings, SqliteMeteoStationSettings>();
-        services.AddHealthChecks().AddCheck<StorageHealthCheck>("storage");
+        services.AddHealthChecks().AddCheck<StorageHealthCheck>("storage", tags: ["ready"]);
         services.AddHostedService<StorageRetentionWorker>();
         return services;
     }

@@ -11,22 +11,15 @@ using ZLogger;
 
 namespace MeteoStation.Storage.Sqlite;
 
-public sealed class StorageRetentionWorker : BackgroundService
+public sealed class StorageRetentionWorker(
+    SqliteConnectionFactory factory,
+    IOptions<StorageOptions> options,
+    ILogger<StorageRetentionWorker> logger
+) : BackgroundService
 {
-    private readonly SqliteConnectionFactory _factory;
-    private readonly StorageOptions _options;
-    private readonly ILogger<StorageRetentionWorker> _logger;
-
-    public StorageRetentionWorker(
-        SqliteConnectionFactory factory,
-        IOptions<StorageOptions> options,
-        ILogger<StorageRetentionWorker> logger
-    )
-    {
-        _factory = factory;
-        _options = options.Value;
-        _logger = logger;
-    }
+    private readonly SqliteConnectionFactory _factory = factory;
+    private readonly StorageOptions _options = options.Value;
+    private readonly ILogger<StorageRetentionWorker> _logger = logger;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -36,29 +29,39 @@ public sealed class StorageRetentionWorker : BackgroundService
         {
             // Initial delay to allow the application to startup and initialize the database schema.
             await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+
+            using var timer = new PeriodicTimer(TimeSpan.FromHours(24));
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                try
+                {
+                    CleanupOldData(stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    _logger.ZLogError(ex, $"Error occurred during SQLite database retention cleanup.");
+                }
+
+                if (!await timer.WaitForNextTickAsync(stoppingToken))
+                {
+                    return;
+                }
+            }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
             return;
         }
-
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            try
-            {
-                CleanupOldData();
-            }
-            catch (Exception ex)
-            {
-                _logger.ZLogError(ex, $"Error occurred during SQLite database retention cleanup.");
-            }
-
-            await Task.Delay(TimeSpan.FromHours(24), stoppingToken);
-        }
     }
 
-    private void CleanupOldData()
+    internal void CleanupOldData(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (_options.RetentionDays <= 0)
         {
             _logger.ZLogInformation($"Database retention policy is disabled (RetentionDays <= 0).");
@@ -70,39 +73,47 @@ public sealed class StorageRetentionWorker : BackgroundService
         DateTimeOffset cutoff = DateTimeOffset.UtcNow.AddDays(-_options.RetentionDays);
         string cutoffStr = cutoff.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
 
-        using var connection = _factory.Create();
-        connection.OpenAndConfigure();
+        using var connection = _factory.CreateOpen();
 
-        // Delete old weather readings
-        using (var command = connection.CreateCommand("DELETE FROM weather_readings WHERE observed_at_utc < $cutoff;"))
-        {
-            command.Parameters.Add("$cutoff", cutoffStr);
-            int deleted = command.ExecuteNonQuery();
-            if (deleted > 0)
-            {
-                _logger.ZLogInformation($"Deleted {deleted} old weather readings.");
-            }
-        }
+        DeleteOldRows(
+            connection,
+            "DELETE FROM weather_readings WHERE observed_at_utc < $cutoff;",
+            cutoffStr,
+            "weather readings",
+            cancellationToken
+        );
+        DeleteOldRows(
+            connection,
+            "DELETE FROM alert_events WHERE observed_at_utc < $cutoff;",
+            cutoffStr,
+            "alert events",
+            cancellationToken
+        );
+        DeleteOldRows(
+            connection,
+            "DELETE FROM failure_events WHERE observed_at_utc < $cutoff;",
+            cutoffStr,
+            "failure events",
+            cancellationToken
+        );
+    }
 
-        // Delete old alert events
-        using (var command = connection.CreateCommand("DELETE FROM alert_events WHERE observed_at_utc < $cutoff;"))
-        {
-            command.Parameters.Add("$cutoff", cutoffStr);
-            int deleted = command.ExecuteNonQuery();
-            if (deleted > 0)
-            {
-                _logger.ZLogInformation($"Deleted {deleted} old alert events.");
-            }
-        }
+    private void DeleteOldRows(
+        SqliteConnection connection,
+        string deleteStatement,
+        string cutoffStr,
+        string entityName,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
 
-        using (var command = connection.CreateCommand("DELETE FROM failure_events WHERE observed_at_utc < $cutoff;"))
+        using var command = connection.CreateCommand(deleteStatement);
+        command.Parameters.Add("$cutoff", cutoffStr);
+        int deleted = command.ExecuteNonQuery();
+        if (deleted > 0)
         {
-            command.Parameters.Add("$cutoff", cutoffStr);
-            int deleted = command.ExecuteNonQuery();
-            if (deleted > 0)
-            {
-                _logger.ZLogInformation($"Deleted {deleted} old failure events.");
-            }
+            _logger.ZLogInformation($"Deleted {deleted} old {entityName}.");
         }
     }
 }

@@ -5,44 +5,86 @@ using CsSqlite;
 
 namespace MeteoStation.Storage.Sqlite;
 
-public sealed class SqliteSchemaInitializer(SqliteConnectionFactory factory)
+public sealed class SqliteSchemaInitializer(SqliteConnectionFactory factory) : IDisposable
 {
-    public ValueTask InitializeAsync(CancellationToken cancellationToken)
+    private static readonly string[] SchemaStatements = CreateSchemaStatements();
+    private readonly SemaphoreSlim _initializeLock = new(1, 1);
+    private int _disposeState;
+    private bool _initialized;
+
+    public void Dispose()
     {
-        using var connection = factory.Create();
-        connection.OpenAndConfigure();
-
-        using (var journalCmd = connection.CreateCommand("PRAGMA journal_mode=WAL;"))
+        if (Interlocked.Exchange(ref _disposeState, 1) != 0)
         {
-            journalCmd.ExecuteNonQuery();
+            return;
         }
 
-        var columnState = GetWeatherReadingsColumnState(connection);
-        if (WeatherReadingsTableExists(connection))
+        _initializeLock.Wait();
+        _initializeLock.Release();
+        _initializeLock.Dispose();
+        GC.SuppressFinalize(this);
+    }
+
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
+    {
+        ThrowIfDisposed();
+        if (Volatile.Read(ref _initialized))
         {
-            AddColumnIfMissing(
-                connection,
-                columnState.HasGasScoreColumn,
-                "ALTER TABLE weather_readings ADD COLUMN gas_score_percent REAL NOT NULL DEFAULT 0.0;"
-            );
-            AddColumnIfMissing(
-                connection,
-                columnState.HasElevationColumn,
-                "ALTER TABLE weather_readings ADD COLUMN elevation_m REAL NULL;"
-            );
+            return;
         }
 
-        var statements = Schema.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        foreach (var statement in statements)
+        await _initializeLock.WaitAsync(cancellationToken);
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            using (var command = connection.CreateCommand(statement + ";"))
+            ThrowIfDisposed();
+            if (_initialized)
             {
+                return;
+            }
+
+            using var connection = factory.CreateOpen();
+
+            var columnState = GetWeatherReadingsColumnState(connection);
+            if (WeatherReadingsTableExists(connection))
+            {
+                AddColumnIfMissing(
+                    connection,
+                    columnState.HasGasScoreColumn,
+                    "ALTER TABLE weather_readings ADD COLUMN gas_score_percent REAL NOT NULL DEFAULT 0.0;"
+                );
+                AddColumnIfMissing(
+                    connection,
+                    columnState.HasElevationColumn,
+                    "ALTER TABLE weather_readings ADD COLUMN elevation_m REAL NULL;"
+                );
+            }
+
+            foreach (var statement in SchemaStatements)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                using var command = connection.CreateCommand(statement);
                 command.ExecuteNonQuery();
             }
+
+            Volatile.Write(ref _initialized, true);
+        }
+        finally
+        {
+            _initializeLock.Release();
+        }
+    }
+
+    private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposeState) != 0, this);
+
+    private static string[] CreateSchemaStatements()
+    {
+        var statements = Schema.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        for (int statementIndex = 0; statementIndex < statements.Length; statementIndex++)
+        {
+            statements[statementIndex] += ";";
         }
 
-        return ValueTask.CompletedTask;
+        return statements;
     }
 
     private static (bool HasGasScoreColumn, bool HasElevationColumn) GetWeatherReadingsColumnState(

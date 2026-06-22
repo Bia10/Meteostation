@@ -20,6 +20,14 @@ public interface IReadingStore
         CancellationToken cancellationToken
     );
 
+    ValueTask<ProcessedWeatherReading[]> QueryChartAsync(
+        string? stationId,
+        DateTimeOffset fromUtc,
+        DateTimeOffset toUtc,
+        int targetSamples,
+        CancellationToken cancellationToken
+    ) => QueryAsync(stationId, fromUtc, toUtc, targetSamples, cancellationToken);
+
     ValueTask<(double PressureHPa, DateTimeOffset ObservedAtUtc)?> GetClosestPressureReadingAsync(
         string stationId,
         DateTimeOffset targetTime,
