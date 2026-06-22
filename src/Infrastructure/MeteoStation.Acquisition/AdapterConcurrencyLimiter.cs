@@ -1,4 +1,4 @@
-namespace MeteoStation.Acquisition;
+﻿namespace MeteoStation.Acquisition;
 
 using MeteoStation.Configuration;
 

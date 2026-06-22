@@ -13,16 +13,7 @@ public sealed class MeteoStationRuntimeSettings
             Acquisition = Clone(options.Acquisition),
             Rules = Clone(options.Rules),
             Ui = Clone(options.Ui),
-            Adapters =
-            [
-                .. options.Adapters.Select(static adapter => new RuntimeAdapterSettings
-                {
-                    Name = adapter.Name,
-                    Serial = adapter.Serial,
-                    I2cFrequencyKHz = adapter.I2cFrequencyKHz,
-                    PeriodMs = adapter.PeriodMs,
-                }),
-            ],
+            Adapters = CloneRuntimeAdapters(options.Adapters),
         };
 
     public MeteoStationRuntimeSettings Clone() =>
@@ -31,41 +22,18 @@ public sealed class MeteoStationRuntimeSettings
             Acquisition = Clone(Acquisition),
             Rules = Clone(Rules),
             Ui = Clone(Ui),
-            Adapters = [.. Adapters.Select(Clone)],
+            Adapters = CloneRuntimeAdapters(Adapters),
         };
 
     public MeteoStationOptions ApplyTo(MeteoStationOptions options)
     {
-        Dictionary<string, RuntimeAdapterSettings> adaptersBySerial = new(StringComparer.OrdinalIgnoreCase);
-        foreach (var adapter in Adapters)
-        {
-            if (!string.IsNullOrWhiteSpace(adapter.Serial))
-            {
-                adaptersBySerial[adapter.Serial] = adapter;
-            }
-        }
-
         return new MeteoStationOptions
         {
             Storage = Clone(options.Storage),
             Acquisition = Clone(Acquisition),
             Rules = Clone(Rules),
             Ui = Clone(Ui),
-            Adapters =
-            [
-                .. options.Adapters.Select(adapter =>
-                {
-                    adaptersBySerial.TryGetValue(adapter.Serial, out var runtime);
-                    return new AdapterOptions
-                    {
-                        Name = string.IsNullOrWhiteSpace(runtime?.Name) ? adapter.Name : runtime.Name,
-                        Serial = adapter.Serial,
-                        I2cFrequencyKHz = runtime?.I2cFrequencyKHz ?? adapter.I2cFrequencyKHz,
-                        PeriodMs = runtime?.PeriodMs ?? adapter.PeriodMs,
-                        Sensors = [.. adapter.Sensors.Select(Clone)],
-                    };
-                }),
-            ],
+            Adapters = ApplyAdapters(options.Adapters, Adapters),
         };
     }
 
@@ -77,6 +45,7 @@ public sealed class MeteoStationRuntimeSettings
             WarmupSeconds = options.WarmupSeconds,
             MaxConcurrentAdapters = options.MaxConcurrentAdapters,
             AdapterRetrySeconds = options.AdapterRetrySeconds,
+            AutoDiscoverHardware = options.AutoDiscoverHardware,
         };
 
     public static RuleOptions Clone(RuleOptions options) =>
@@ -122,6 +91,105 @@ public sealed class MeteoStationRuntimeSettings
             I2cFrequencyKHz = options.I2cFrequencyKHz,
             PeriodMs = options.PeriodMs,
         };
+
+    private static RuntimeAdapterSettings[] CloneRuntimeAdapters(AdapterOptions[] adapters)
+    {
+        if (adapters.Length == 0)
+        {
+            return [];
+        }
+
+        var clones = new RuntimeAdapterSettings[adapters.Length];
+        for (int adapterIndex = 0; adapterIndex < adapters.Length; adapterIndex++)
+        {
+            var adapter = adapters[adapterIndex];
+            clones[adapterIndex] = new RuntimeAdapterSettings
+            {
+                Name = adapter.Name,
+                Serial = adapter.Serial,
+                I2cFrequencyKHz = adapter.I2cFrequencyKHz,
+                PeriodMs = adapter.PeriodMs,
+            };
+        }
+
+        return clones;
+    }
+
+    private static RuntimeAdapterSettings[] CloneRuntimeAdapters(RuntimeAdapterSettings[] adapters)
+    {
+        if (adapters.Length == 0)
+        {
+            return [];
+        }
+
+        var clones = new RuntimeAdapterSettings[adapters.Length];
+        for (int adapterIndex = 0; adapterIndex < adapters.Length; adapterIndex++)
+        {
+            clones[adapterIndex] = Clone(adapters[adapterIndex]);
+        }
+
+        return clones;
+    }
+
+    private static AdapterOptions[] ApplyAdapters(AdapterOptions[] adapters, RuntimeAdapterSettings[] runtimeAdapters)
+    {
+        if (adapters.Length == 0)
+        {
+            return [];
+        }
+
+        var applied = new AdapterOptions[adapters.Length];
+        for (int adapterIndex = 0; adapterIndex < adapters.Length; adapterIndex++)
+        {
+            var adapter = adapters[adapterIndex];
+            RuntimeAdapterSettings? runtime = FindRuntimeAdapter(runtimeAdapters, adapter.Serial);
+            applied[adapterIndex] = new AdapterOptions
+            {
+                Name = string.IsNullOrWhiteSpace(runtime?.Name) ? adapter.Name : runtime.Name,
+                Serial = adapter.Serial,
+                I2cFrequencyKHz = runtime?.I2cFrequencyKHz ?? adapter.I2cFrequencyKHz,
+                PeriodMs = runtime?.PeriodMs ?? adapter.PeriodMs,
+                Sensors = CloneSensors(adapter.Sensors),
+            };
+        }
+
+        return applied;
+    }
+
+    private static RuntimeAdapterSettings? FindRuntimeAdapter(RuntimeAdapterSettings[] adapters, string serial)
+    {
+        if (string.IsNullOrWhiteSpace(serial))
+        {
+            return null;
+        }
+
+        for (int adapterIndex = adapters.Length - 1; adapterIndex >= 0; adapterIndex--)
+        {
+            var adapter = adapters[adapterIndex];
+            if (string.Equals(adapter.Serial, serial, StringComparison.OrdinalIgnoreCase))
+            {
+                return adapter;
+            }
+        }
+
+        return null;
+    }
+
+    private static SensorOptions[] CloneSensors(SensorOptions[] sensors)
+    {
+        if (sensors.Length == 0)
+        {
+            return [];
+        }
+
+        var clones = new SensorOptions[sensors.Length];
+        for (int sensorIndex = 0; sensorIndex < sensors.Length; sensorIndex++)
+        {
+            clones[sensorIndex] = Clone(sensors[sensorIndex]);
+        }
+
+        return clones;
+    }
 }
 
 public sealed class RuntimeAdapterSettings

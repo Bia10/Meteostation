@@ -7,4 +7,5 @@ public sealed class AcquisitionOptions
     public int WarmupSeconds { get; set; } = 180;
     public int MaxConcurrentAdapters { get; set; } = 3;
     public int AdapterRetrySeconds { get; set; } = 15;
+    public bool AutoDiscoverHardware { get; set; } = true;
 }

@@ -55,15 +55,40 @@ public class AcquisitionTests
             return new FakeI2cDevice();
         }
 
-        public void ResetController()
+        public ValueTask ResetControllerAsync(CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             ResetCount++;
+            return ValueTask.CompletedTask;
         }
 
         public void Dispose()
         {
             Disposed = true;
         }
+    }
+
+    private sealed class FakeHardwareProvider : IAdapterHardwareProvider
+    {
+        private readonly Dictionary<string, FakeAdapterDevice> _devicesBySerial = new(StringComparer.OrdinalIgnoreCase);
+
+        public IReadOnlyList<AdapterIdentity> GetConnectedAdapters() =>
+            [.. _devicesBySerial.Values.Select(CreateIdentity)];
+
+        public IAdapterDevice OpenAdapter(string serial) => _devicesBySerial[serial];
+
+        public FakeHardwareProvider Register(FakeAdapterDevice device)
+        {
+            _devicesBySerial[device.Serial] = device;
+            return this;
+        }
+
+        private static AdapterIdentity CreateIdentity(FakeAdapterDevice device) =>
+            new(
+                device.Serial,
+                device.Description,
+                string.IsNullOrWhiteSpace(device.Description) ? "FT232H" : device.Description
+            );
     }
 
     private class FakeSensor : II2cWeatherSensor
@@ -143,8 +168,10 @@ public class AcquisitionTests
     {
         public FakeSensor Sensor { get; } = new FakeSensor();
         public bool DetectsSensor { get; set; } = true;
+        public HashSet<byte> DetectedAddresses { get; } = [];
 
-        public bool TryDetect(IAdapterDevice adapter, byte address) => DetectsSensor;
+        public bool TryDetect(IAdapterDevice adapter, byte address) =>
+            DetectedAddresses.Count > 0 ? DetectedAddresses.Contains(address) : DetectsSensor;
 
         public II2cWeatherSensor CreateSensor(IAdapterDevice adapter, SensorEndpoint endpoint)
         {
@@ -608,6 +635,173 @@ public class AcquisitionTests
         await Assert.That(sensorFactory.Sensor.InitializeCount).IsGreaterThan(1);
         await Assert.That(readingStore.Readings.Count).IsGreaterThan(0);
         await Assert.That(statusStore.Statuses[^1].State).IsEqualTo(SensorState.Healthy);
+    }
+
+    [Test]
+    public async Task AutoDiscovery_ShouldCreateAdapterAndSensorOptions_WhenHardwareIsDetected(
+        CancellationToken cancellationToken
+    )
+    {
+        var hardwareProvider = new FakeHardwareProvider().Register(
+            new FakeAdapterDevice { Serial = "FTA1", Description = "FT232H" }
+        );
+        var sensorFactory = new FakeSensorFactory();
+        sensorFactory.DetectedAddresses.Add(0x76);
+        var discovery = new AdapterAutoDiscovery(
+            hardwareProvider,
+            sensorFactory,
+            NullLogger<AdapterAutoDiscovery>.Instance
+        );
+        var options = new MeteoStationOptions { Adapters = [] };
+
+        var effectiveOptions = await discovery.UpdateAndApplyAsync(
+            options,
+            hardwareProvider.GetConnectedAdapters(),
+            Array.Empty<string>(),
+            cancellationToken
+        );
+
+        await Assert.That(effectiveOptions.Adapters).Count().IsEqualTo(1);
+        await Assert.That(effectiveOptions.Adapters[0].Name).IsEqualTo("FT232H FTA1");
+        await Assert.That(effectiveOptions.Adapters[0].Serial).IsEqualTo("FTA1");
+        await Assert.That(effectiveOptions.Adapters[0].Sensors).Count().IsEqualTo(1);
+        await Assert.That(effectiveOptions.Adapters[0].Sensors[0].Address).IsEqualTo("0x76");
+        await Assert.That(effectiveOptions.Adapters[0].Sensors[0].StationId).IsEqualTo("auto-bme680-fta1-76");
+    }
+
+    [Test]
+    public async Task AutoDiscovery_ShouldAppendMissingDetectedSensor_WhenAdapterAlreadyConfigured(
+        CancellationToken cancellationToken
+    )
+    {
+        var hardwareProvider = new FakeHardwareProvider().Register(
+            new FakeAdapterDevice { Serial = "FTA1", Description = "FT232H" }
+        );
+        var sensorFactory = new FakeSensorFactory();
+        sensorFactory.DetectedAddresses.Add(0x76);
+        sensorFactory.DetectedAddresses.Add(0x77);
+        var discovery = new AdapterAutoDiscovery(
+            hardwareProvider,
+            sensorFactory,
+            NullLogger<AdapterAutoDiscovery>.Instance
+        );
+        var options = new MeteoStationOptions
+        {
+            Adapters =
+            [
+                new AdapterOptions
+                {
+                    Name = "Desk Adapter",
+                    Serial = "FTA1",
+                    Sensors =
+                    [
+                        new SensorOptions
+                        {
+                            StationId = "primary",
+                            Address = "0x76",
+                            Location = "Desk",
+                            ElevationM = 215.0,
+                        },
+                    ],
+                },
+            ],
+        };
+
+        var effectiveOptions = await discovery.UpdateAndApplyAsync(
+            options,
+            hardwareProvider.GetConnectedAdapters(),
+            Array.Empty<string>(),
+            cancellationToken
+        );
+
+        await Assert.That(effectiveOptions.Adapters).Count().IsEqualTo(1);
+        await Assert.That(effectiveOptions.Adapters[0].Name).IsEqualTo("FT232H FTA1");
+        await Assert.That(effectiveOptions.Adapters[0].Sensors).Count().IsEqualTo(2);
+        await Assert.That(effectiveOptions.Adapters[0].Sensors[0].StationId).IsEqualTo("auto-bme680-fta1-76");
+        await Assert.That(effectiveOptions.Adapters[0].Sensors[0].Location).IsEqualTo("BME680 Primary");
+        await Assert.That(effectiveOptions.Adapters[0].Sensors[0].ElevationM).IsEqualTo(215.0);
+        await Assert.That(effectiveOptions.Adapters[0].Sensors[1].Address).IsEqualTo("0x77");
+        await Assert.That(effectiveOptions.Adapters[0].Sensors[1].StationId).IsEqualTo("auto-bme680-fta1-77");
+    }
+
+    [Test]
+    public async Task AutoDiscovery_ShouldKeepAdapterVisible_WhenNoSensorResponds(CancellationToken cancellationToken)
+    {
+        var hardwareProvider = new FakeHardwareProvider().Register(
+            new FakeAdapterDevice { Serial = "FTB2", Description = "FT232H" }
+        );
+        var sensorFactory = new FakeSensorFactory { DetectsSensor = false };
+        var discovery = new AdapterAutoDiscovery(
+            hardwareProvider,
+            sensorFactory,
+            NullLogger<AdapterAutoDiscovery>.Instance
+        );
+        var options = new MeteoStationOptions { Adapters = [] };
+
+        var effectiveOptions = await discovery.UpdateAndApplyAsync(
+            options,
+            hardwareProvider.GetConnectedAdapters(),
+            Array.Empty<string>(),
+            cancellationToken
+        );
+
+        var hardwareStatus = discovery.GetCachedHardwareStatus("FTB2");
+
+        await Assert.That(effectiveOptions.Adapters).Count().IsEqualTo(1);
+        await Assert.That(effectiveOptions.Adapters[0].Serial).IsEqualTo("FTB2");
+        await Assert.That(effectiveOptions.Adapters[0].Sensors).Count().IsEqualTo(0);
+        await Assert.That(hardwareStatus.IsPresent).IsTrue();
+        await Assert.That(hardwareStatus.State).IsEqualTo("sensor-unavailable");
+        await Assert.That(hardwareStatus.Message).Contains("0x76 or 0x77");
+    }
+
+    [Test]
+    public async Task AutoDiscovery_ShouldCanonicalizeConfiguredSensors_WhenAdapterIsOffline(
+        CancellationToken cancellationToken
+    )
+    {
+        var hardwareProvider = new FakeHardwareProvider();
+        var sensorFactory = new FakeSensorFactory();
+        var discovery = new AdapterAutoDiscovery(
+            hardwareProvider,
+            sensorFactory,
+            NullLogger<AdapterAutoDiscovery>.Instance
+        );
+        var options = new MeteoStationOptions
+        {
+            Adapters =
+            [
+                new AdapterOptions
+                {
+                    Name = "Desk Adapter",
+                    Serial = "FTA1",
+                    Sensors =
+                    [
+                        new SensorOptions
+                        {
+                            StationId = "wired-bme680-01",
+                            Address = "0x76",
+                            Location = "Desk",
+                            ElevationM = 215.0,
+                        },
+                    ],
+                },
+            ],
+        };
+
+        var effectiveOptions = await discovery.UpdateAndApplyAsync(
+            options,
+            hardwareProvider.GetConnectedAdapters(),
+            Array.Empty<string>(),
+            cancellationToken
+        );
+
+        await Assert.That(effectiveOptions.Adapters).Count().IsEqualTo(1);
+        await Assert.That(effectiveOptions.Adapters[0].Name).IsEqualTo("FT232H FTA1");
+        await Assert.That(effectiveOptions.Adapters[0].Sensors).Count().IsEqualTo(1);
+        await Assert.That(effectiveOptions.Adapters[0].Sensors[0].StationId).IsEqualTo("auto-bme680-fta1-76");
+        await Assert.That(effectiveOptions.Adapters[0].Sensors[0].Location).IsEqualTo("BME680 Primary");
+        await Assert.That(effectiveOptions.Adapters[0].Sensors[0].ElevationM).IsEqualTo(215.0);
     }
 
     [Test]

@@ -1,4 +1,4 @@
-using MeteoStation.Abstractions.Hardware;
+﻿using MeteoStation.Abstractions.Hardware;
 using MeteoStation.Abstractions.Storage;
 using MeteoStation.Configuration;
 using MeteoStation.Pipeline;

@@ -4,8 +4,6 @@ namespace MeteoStation.Configuration;
 
 public static class OptionsValidation
 {
-    private static readonly uint[] SupportedI2cRatesKHz = [100, 400, 1_000, 3_400];
-
     public static byte ParseI2cAddress(string value)
     {
         if (TryParseI2cAddress(value, out byte address))
@@ -24,21 +22,22 @@ public static class OptionsValidation
             return false;
         }
 
-        if (value.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+        ReadOnlySpan<char> span = value.AsSpan().Trim();
+        if (span.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
         {
-            return byte.TryParse(value.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out address);
+            return byte.TryParse(span[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out address);
         }
 
-        return byte.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out address);
+        return byte.TryParse(span, NumberStyles.Integer, CultureInfo.InvariantCulture, out address);
     }
 
     public static string[] Validate(MeteoStationOptions options)
     {
         List<string> errors = [];
 
-        if (options.Adapters.Length == 0)
+        if (options.Adapters.Length == 0 && !options.Acquisition.AutoDiscoverHardware)
         {
-            errors.Add("At least one adapter must be configured.");
+            errors.Add("At least one adapter must be configured when hardware auto-discovery is disabled.");
         }
 
         ValidateStorage(options.Storage, errors);
@@ -48,7 +47,7 @@ public static class OptionsValidation
 
         foreach (var adapter in options.Adapters)
         {
-            ValidateAdapter(adapter, errors);
+            ValidateAdapter(adapter, options.Acquisition.AutoDiscoverHardware, errors);
         }
 
         return errors.Count == 0 ? [] : [.. errors];
@@ -79,7 +78,7 @@ public static class OptionsValidation
             errors.Add("Default acquisition period must be between 250 and 600000 ms.");
         }
 
-        if (!SupportedI2cRatesKHz.Contains(acquisition.DefaultI2cFrequencyKHz))
+        if (!IsSupportedI2cRate(acquisition.DefaultI2cFrequencyKHz))
         {
             errors.Add("Default I2C bus mode must be one of 100, 400, 1000, or 3400 kHz.");
         }
@@ -136,50 +135,54 @@ public static class OptionsValidation
         }
     }
 
-    private static void ValidateAdapter(AdapterOptions adapter, List<string> errors)
+    private static void ValidateAdapter(AdapterOptions adapter, bool autoDiscoverHardware, List<string> errors)
     {
-        if (string.IsNullOrWhiteSpace(adapter.Name))
+        if (!autoDiscoverHardware && string.IsNullOrWhiteSpace(adapter.Name))
         {
             errors.Add("Adapter name must be configured.");
         }
 
+        string adapterLabel = GetAdapterLabel(adapter);
+
         if (string.IsNullOrWhiteSpace(adapter.Serial))
         {
-            errors.Add($"Adapter '{adapter.Name}' has no serial.");
+            errors.Add($"Adapter '{adapterLabel}' has no serial.");
         }
 
-        if (adapter.I2cFrequencyKHz is uint i2cFrequencyKHz && !SupportedI2cRatesKHz.Contains(i2cFrequencyKHz))
+        if (adapter.I2cFrequencyKHz is uint i2cFrequencyKHz && !IsSupportedI2cRate(i2cFrequencyKHz))
         {
-            errors.Add($"Adapter '{adapter.Name}' I2C bus mode must be one of 100, 400, 1000, or 3400 kHz.");
+            errors.Add($"Adapter '{adapterLabel}' I2C bus mode must be one of 100, 400, 1000, or 3400 kHz.");
         }
 
         if (adapter.PeriodMs is int periodMs && (periodMs < 250 || periodMs > 600_000))
         {
-            errors.Add($"Adapter '{adapter.Name}' period must be between 250 and 600000 ms.");
+            errors.Add($"Adapter '{adapterLabel}' period must be between 250 and 600000 ms.");
         }
 
-        if (adapter.Sensors.Length is < 1 or > 2)
+        if ((!autoDiscoverHardware && adapter.Sensors.Length is < 1) || adapter.Sensors.Length > 2)
         {
-            errors.Add($"Adapter '{adapter.Name}' must have one or two BME680 sensors.");
+            errors.Add($"Adapter '{adapterLabel}' must have one or two BME680 sensors.");
         }
 
         var addresses = new SmallAddressSet();
         foreach (var sensor in adapter.Sensors)
         {
-            ValidateSensor(adapter, sensor, ref addresses, errors);
+            ValidateSensor(adapter, sensor, autoDiscoverHardware, ref addresses, errors);
         }
     }
 
     private static void ValidateSensor(
         AdapterOptions adapter,
         SensorOptions sensor,
+        bool autoDiscoverHardware,
         ref SmallAddressSet addresses,
         List<string> errors
     )
     {
-        if (string.IsNullOrWhiteSpace(sensor.StationId))
+        string adapterLabel = GetAdapterLabel(adapter);
+        if (!autoDiscoverHardware && string.IsNullOrWhiteSpace(sensor.StationId))
         {
-            errors.Add($"Adapter '{adapter.Name}' has a sensor with no station id.");
+            errors.Add($"Adapter '{adapterLabel}' has a sensor with no station id.");
         }
 
         if (!string.Equals(sensor.Kind, "BME680", StringComparison.OrdinalIgnoreCase))
@@ -205,45 +208,76 @@ public static class OptionsValidation
 
         if (!addresses.Add(address))
         {
-            errors.Add($"Adapter '{adapter.Name}' has duplicate sensor address 0x{address:X2}.");
+            errors.Add($"Adapter '{adapterLabel}' has duplicate sensor address 0x{address:X2}.");
         }
     }
 
+    private static string GetAdapterLabel(AdapterOptions adapter)
+    {
+        if (!string.IsNullOrWhiteSpace(adapter.Name))
+        {
+            return adapter.Name;
+        }
+
+        if (!string.IsNullOrWhiteSpace(adapter.Serial))
+        {
+            return adapter.Serial;
+        }
+
+        return "unnamed-adapter";
+    }
+
+    private static bool IsSupportedI2cRate(uint rateKHz) => rateKHz is 100 or 400 or 1_000 or 3_400;
+
     private struct SmallAddressSet
     {
-        private byte _first;
-        private byte _second;
-        private int _count;
-        private HashSet<byte>? _extra;
+        private ulong _bits0;
+        private ulong _bits1;
+        private ulong _bits2;
+        private ulong _bits3;
 
         public bool Add(byte address)
         {
-            if (_count == 0)
+            ulong bit = 1UL << (address & 63);
+            if (address < 64)
             {
-                _first = address;
-                _count = 1;
-                return true;
-            }
-
-            if (_count == 1)
-            {
-                if (address == _first)
+                if ((_bits0 & bit) != 0)
                 {
                     return false;
                 }
 
-                _second = address;
-                _count = 2;
+                _bits0 |= bit;
                 return true;
             }
 
-            _extra ??= [_first, _second];
-            if (!_extra.Add(address))
+            if (address < 128)
+            {
+                if ((_bits1 & bit) != 0)
+                {
+                    return false;
+                }
+
+                _bits1 |= bit;
+                return true;
+            }
+
+            if (address < 192)
+            {
+                if ((_bits2 & bit) != 0)
+                {
+                    return false;
+                }
+
+                _bits2 |= bit;
+                return true;
+            }
+
+            if ((_bits3 & bit) != 0)
             {
                 return false;
             }
 
-            _count++;
+            _bits3 |= bit;
             return true;
         }
     }

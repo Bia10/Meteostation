@@ -1,4 +1,5 @@
-using System.Buffers;
+﻿using System.Buffers;
+using MeteoStation.Abstractions.Acquisition;
 using MeteoStation.Abstractions.Hardware;
 using MeteoStation.Abstractions.Storage;
 using MeteoStation.Configuration;
@@ -9,26 +10,13 @@ using ZLogger;
 
 namespace MeteoStation.Acquisition;
 
-public readonly record struct AdapterReconnectStatus(
-    string State,
-    DateTimeOffset? RequestedAtUtc,
-    DateTimeOffset? CompletedAtUtc,
-    string? Message
-)
-{
-    public static AdapterReconnectStatus Idle => new("idle", null, null, null);
-
-    public bool IsPending => State == "pending";
-}
-
-public readonly record struct AdapterRuntimeStatus(uint? ActiveI2cFrequencyKHz);
-
-public sealed class AdapterFleetService : BackgroundService
+public sealed class AdapterFleetService : BackgroundService, IAdapterFleetCoordinator
 {
     private readonly MeteoStationOptions _startupOptions;
     private readonly IMeteoStationSettings _settings;
     private readonly IReadingStore _readingStore;
     private readonly IAdapterHardwareProvider _hardwareProvider;
+    private readonly AdapterAutoDiscovery _autoDiscovery;
     private readonly IAdapterWorkerFactory _workerFactory;
     private readonly ILogger<AdapterFleetService> _logger;
 
@@ -47,6 +35,7 @@ public sealed class AdapterFleetService : BackgroundService
         IMeteoStationSettings settings,
         IReadingStore readingStore,
         IAdapterHardwareProvider hardwareProvider,
+        AdapterAutoDiscovery autoDiscovery,
         IAdapterWorkerFactory workerFactory,
         ILogger<AdapterFleetService> logger
     )
@@ -55,8 +44,24 @@ public sealed class AdapterFleetService : BackgroundService
         _settings = settings;
         _readingStore = readingStore;
         _hardwareProvider = hardwareProvider;
+        _autoDiscovery = autoDiscovery;
         _workerFactory = workerFactory;
         _logger = logger;
+    }
+
+    public override void Dispose()
+    {
+        base.Dispose();
+        if (ExecuteTask is not { IsCompleted: false })
+        {
+            DisposeReconnectSignal();
+        }
+    }
+
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        await base.StopAsync(cancellationToken);
+        DisposeReconnectSignal();
     }
 
     public IReadOnlyCollection<string> GetActiveAdapterSerials()
@@ -93,12 +98,32 @@ public sealed class AdapterFleetService : BackgroundService
         }
     }
 
+    public AdapterHardwareStatus GetAdapterHardwareStatus(string serial)
+    {
+        var status = _autoDiscovery.GetCachedHardwareStatus(serial);
+        if (status.IsPresent)
+        {
+            return status;
+        }
+
+        lock (_lock)
+        {
+            return _activeWorkers.TryGetValue(serial, out var worker) && !worker.Task.IsCompleted
+                ? new AdapterHardwareStatus(true, 0, "available", null)
+                : status;
+        }
+    }
+
+    public MeteoStationOptions GetEffectiveOptions(MeteoStationOptions options) => _autoDiscovery.ApplyCached(options);
+
     public bool RequestAdapterReconnect(string serial)
     {
         if (string.IsNullOrWhiteSpace(serial))
         {
             return false;
         }
+
+        serial = serial.Trim();
 
         (IAdapterWorker Worker, Task Task, CancellationTokenSource Cts) activeWorker;
         bool hasActiveWorker;
@@ -116,7 +141,7 @@ public sealed class AdapterFleetService : BackgroundService
         _logger.ZLogInformation($"Manual reconnect requested for adapter {serial}");
         if (hasActiveWorker)
         {
-            activeWorker.Cts.Cancel();
+            CancelWorker(activeWorker.Cts, "manual reconnect", serial);
             _ = WakeWhenWorkerStopsAsync(activeWorker.Task);
         }
 
@@ -139,16 +164,28 @@ public sealed class AdapterFleetService : BackgroundService
         {
             while (!stoppingToken.IsCancellationRequested)
             {
-                effectiveOptions = _settings.Current.ApplyTo(_startupOptions);
                 var devices = _hardwareProvider.GetConnectedAdapters();
+                effectiveOptions = await _autoDiscovery.UpdateAndApplyAsync(
+                    _settings.Current.ApplyTo(_startupOptions),
+                    devices,
+                    GetActiveAdapterSerials(),
+                    stoppingToken
+                );
 
                 StopInactiveWorkers(devices);
                 await StartConfiguredWorkersAsync(effectiveOptions, devices, stoppingToken);
 
-                await _reconnectSignal.WaitAsync(
-                    TimeSpan.FromSeconds(effectiveOptions.Acquisition.AdapterRetrySeconds),
-                    stoppingToken
-                );
+                try
+                {
+                    await _reconnectSignal.WaitAsync(
+                        TimeSpan.FromSeconds(effectiveOptions.Acquisition.AdapterRetrySeconds),
+                        stoppingToken
+                    );
+                }
+                catch (ObjectDisposedException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
             }
         }
         finally
@@ -235,7 +272,7 @@ public sealed class AdapterFleetService : BackgroundService
         if (!IsDeviceConnected(devices, serial))
         {
             _logger.ZLogWarning($"Adapter {serial} was unplugged. Stopping worker.");
-            cts.Cancel();
+            CancelWorker(cts, "adapter unplug", serial);
         }
     }
 
@@ -264,6 +301,16 @@ public sealed class AdapterFleetService : BackgroundService
             {
                 _logger.ZLogWarning($"Configured adapter {adapterOptions.Serial} was not found");
                 MarkReconnectFailedIfPending(adapterOptions.Serial, "Adapter is not connected.");
+                continue;
+            }
+
+            if (adapterOptions.Sensors.Length == 0)
+            {
+                MarkReconnectFailedIfPending(
+                    adapterOptions.Serial,
+                    GetAdapterHardwareStatus(adapterOptions.Serial).Message
+                        ?? "Adapter is connected, but no BME680 responded on 0x76 or 0x77."
+                );
                 continue;
             }
 
@@ -418,14 +465,7 @@ public sealed class AdapterFleetService : BackgroundService
     {
         foreach (var (_, _, cts) in workers)
         {
-            try
-            {
-                cts.Cancel();
-            }
-            catch (Exception ex)
-            {
-                _logger.ZLogError(ex, $"Error while canceling adapter worker during shutdown");
-            }
+            CancelWorker(cts, "shutdown");
         }
     }
 
@@ -486,7 +526,45 @@ public sealed class AdapterFleetService : BackgroundService
         {
             _reconnectSignal.Release();
         }
+        catch (ObjectDisposedException) { }
         catch (SemaphoreFullException) { }
+    }
+
+    private void CancelWorker(CancellationTokenSource cts, string reason, string? serial = null)
+    {
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            if (serial is null)
+            {
+                _logger.ZLogDebug($"Adapter worker cancellation source was already disposed during {reason}.");
+                return;
+            }
+
+            _logger.ZLogDebug($"Adapter worker cancellation source for {serial} was already disposed during {reason}.");
+        }
+        catch (Exception ex)
+        {
+            if (serial is null)
+            {
+                _logger.ZLogError(ex, $"Error while canceling adapter worker during {reason}");
+                return;
+            }
+
+            _logger.ZLogError(ex, $"Error while canceling adapter worker for {serial} during {reason}");
+        }
+    }
+
+    private void DisposeReconnectSignal()
+    {
+        try
+        {
+            _reconnectSignal.Dispose();
+        }
+        catch (ObjectDisposedException) { }
     }
 
     private static bool IsDeviceConnected(

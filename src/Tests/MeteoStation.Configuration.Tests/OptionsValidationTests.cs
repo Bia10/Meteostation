@@ -8,10 +8,74 @@ namespace MeteoStation.Configuration.Tests;
 public class OptionsValidationTests
 {
     [Test]
+    public async Task TryParseI2cAddress_ShouldTrimDecimalAndHexValues()
+    {
+        bool parsedHex = OptionsValidation.TryParseI2cAddress("  0x76  ", out byte hexAddress);
+        bool parsedDecimal = OptionsValidation.TryParseI2cAddress(" 119 ", out byte decimalAddress);
+
+        await Assert.That(parsedHex).IsTrue();
+        await Assert.That(hexAddress).IsEqualTo((byte)0x76);
+        await Assert.That(parsedDecimal).IsTrue();
+        await Assert.That(decimalAddress).IsEqualTo((byte)0x77);
+    }
+
+    [Test]
+    public async Task RuntimeSettingsApplyTo_ShouldUseLastMatchingAdapterRuntimeSettings()
+    {
+        var runtimeSettings = new MeteoStationRuntimeSettings
+        {
+            Acquisition = new AcquisitionOptions { DefaultPeriodMs = 2_000, DefaultI2cFrequencyKHz = 100 },
+            Rules = new RuleOptions(),
+            Ui = new UiOptions(),
+            Adapters =
+            [
+                new RuntimeAdapterSettings
+                {
+                    Name = "old-name",
+                    Serial = "abc",
+                    I2cFrequencyKHz = 100,
+                    PeriodMs = 1_000,
+                },
+                new RuntimeAdapterSettings
+                {
+                    Name = "new-name",
+                    Serial = "ABC",
+                    I2cFrequencyKHz = 400,
+                    PeriodMs = 2_000,
+                },
+            ],
+        };
+        var startupOptions = new MeteoStationOptions
+        {
+            Adapters =
+            [
+                new AdapterOptions
+                {
+                    Name = "startup",
+                    Serial = "abc",
+                    I2cFrequencyKHz = 100,
+                    PeriodMs = 500,
+                },
+            ],
+        };
+
+        MeteoStationOptions applied = runtimeSettings.ApplyTo(startupOptions);
+
+        await Assert.That(applied.Adapters).Count().IsEqualTo(1);
+        await Assert.That(applied.Adapters[0].Name).IsEqualTo("new-name");
+        await Assert.That(applied.Adapters[0].I2cFrequencyKHz).IsEqualTo<uint?>(400);
+        await Assert.That(applied.Adapters[0].PeriodMs).IsEqualTo<int?>(2_000);
+    }
+
+    [Test]
     public async Task OptionsValidator_ShouldFail_WhenNoAdaptersConfigured()
     {
         // Arrange
-        var options = new MeteoStationOptions { Adapters = Array.Empty<AdapterOptions>() };
+        var options = new MeteoStationOptions
+        {
+            Acquisition = new AcquisitionOptions { AutoDiscoverHardware = false },
+            Adapters = Array.Empty<AdapterOptions>(),
+        };
         var validator = new MeteoStationOptionsValidator();
 
         // Act
@@ -19,7 +83,81 @@ public class OptionsValidationTests
 
         // Assert
         await Assert.That(result.Failed).IsTrue();
-        await Assert.That(result.FailureMessage).Contains("At least one adapter must be configured.");
+        await Assert
+            .That(result.FailureMessage)
+            .Contains("At least one adapter must be configured when hardware auto-discovery is disabled.");
+    }
+
+    [Test]
+    public async Task OptionsValidator_ShouldSucceed_WhenNoAdaptersConfiguredAndAutoDiscoveryIsEnabled()
+    {
+        var options = new MeteoStationOptions { Adapters = Array.Empty<AdapterOptions>() };
+        var validator = new MeteoStationOptionsValidator();
+
+        var result = validator.Validate(null, options);
+
+        await Assert.That(result.Succeeded).IsTrue();
+    }
+
+    [Test]
+    public async Task OptionsValidator_ShouldSucceed_WhenAdapterNameIsBlankAndAutoDiscoveryIsEnabled()
+    {
+        var options = new MeteoStationOptions
+        {
+            Adapters =
+            [
+                new AdapterOptions
+                {
+                    Name = string.Empty,
+                    Serial = "1234",
+                    Sensors =
+                    [
+                        new SensorOptions
+                        {
+                            StationId = "s1",
+                            Address = "0x76",
+                            Location = "BME680 Primary",
+                            ElevationM = 150.0,
+                        },
+                    ],
+                },
+            ],
+        };
+        var validator = new MeteoStationOptionsValidator();
+
+        var result = validator.Validate(null, options);
+
+        await Assert.That(result.Succeeded).IsTrue();
+    }
+
+    [Test]
+    public async Task OptionsValidator_ShouldSucceed_WhenSensorIdentityIsBlankAndAutoDiscoveryIsEnabled()
+    {
+        var options = new MeteoStationOptions
+        {
+            Adapters =
+            [
+                new AdapterOptions
+                {
+                    Name = string.Empty,
+                    Serial = "1234",
+                    Sensors =
+                    [
+                        new SensorOptions
+                        {
+                            StationId = string.Empty,
+                            Address = "0x76",
+                            ElevationM = 150.0,
+                        },
+                    ],
+                },
+            ],
+        };
+        var validator = new MeteoStationOptionsValidator();
+
+        var result = validator.Validate(null, options);
+
+        await Assert.That(result.Succeeded).IsTrue();
     }
 
     [Test]

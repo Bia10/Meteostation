@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Core\MeteoStation.Abstractions\MeteoStation.Abstractions.csproj" />
+    <ProjectReference Include="..\..\Core\MeteoStation.Observability\MeteoStation.Observability.csproj" />
     <ProjectReference Include="..\..\Config\MeteoStation.Configuration\MeteoStation.Configuration.csproj" />
     <ProjectReference Include="..\..\Application\MeteoStation.Pipeline\MeteoStation.Pipeline.csproj" />
   </ItemGroup>

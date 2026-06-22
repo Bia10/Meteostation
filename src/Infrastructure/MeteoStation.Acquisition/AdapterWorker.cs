@@ -1,10 +1,11 @@
 using System.Collections.Generic;
-using System.Diagnostics.Metrics;
+using System.Diagnostics;
 using MeteoStation.Abstractions.Hardware;
 using MeteoStation.Abstractions.Status;
 using MeteoStation.Abstractions.Storage;
 using MeteoStation.Abstractions.Telemetry;
 using MeteoStation.Configuration;
+using MeteoStation.Observability;
 using MeteoStation.Pipeline;
 using Microsoft.Extensions.Logging;
 using ZLogger;
@@ -27,13 +28,8 @@ public sealed class AdapterWorker : IAdapterWorker
     private readonly uint _configuredI2cFrequencyKHz;
     private readonly int _warmupSamples;
 
-    private static readonly Meter Meter = new("MeteoStation");
     private static readonly TimeSpan I2cBusSettleDelay = TimeSpan.FromMilliseconds(20);
     private static readonly uint[] RecoveryI2cFrequencyKHz = [1_000, 400, 100];
-    private static readonly Counter<long> ReadingsCounter = Meter.CreateCounter<long>("meteostation_readings_total");
-    private static readonly Counter<long> ReadFailuresCounter = Meter.CreateCounter<long>(
-        "meteostation_read_failures_total"
-    );
 
     public uint ActiveI2cFrequencyKHz => _device.I2cBusFrequencyKbps;
 
@@ -95,7 +91,7 @@ public sealed class AdapterWorker : IAdapterWorker
         try
         {
             _logger.ZLogInformation($"Resetting adapter controller {_options.Serial} before I2C scan.");
-            _device.ResetController();
+            await _device.ResetControllerAsync(cancellationToken);
             _device.I2cBusFrequencyKbps = _configuredI2cFrequencyKHz;
             await WaitForI2cBusSettleAsync(cancellationToken);
         }
@@ -245,13 +241,14 @@ public sealed class AdapterWorker : IAdapterWorker
             return (false, CreateI2cRecoveryException(rates, result.Error, controllerResetAttempted: false));
         }
 
-        if (!TryResetAdapterController(sensor, out var resetError))
+        var reset = await TryResetAdapterControllerAsync(sensor, cancellationToken);
+        if (!reset.Success)
         {
             return (
                 false,
                 new System.IO.IOException(
-                    $"I2C recovery failed after trying {FormatI2cRates(rates)} kHz; adapter controller reset failed: {resetError?.Message}",
-                    resetError
+                    $"I2C recovery failed after trying {FormatI2cRates(rates)} kHz; adapter controller reset failed: {reset.Error?.Message}",
+                    reset.Error
                 )
             );
         }
@@ -379,22 +376,27 @@ public sealed class AdapterWorker : IAdapterWorker
             $"Sensor {sensor.Endpoint.StationId} did not respond at {rate} kHz I2C bus speed: {error.Message}"
         );
 
-    private bool TryResetAdapterController(II2cWeatherSensor sensor, out Exception? error)
+    private async ValueTask<(bool Success, Exception? Error)> TryResetAdapterControllerAsync(
+        II2cWeatherSensor sensor,
+        CancellationToken cancellationToken
+    )
     {
         try
         {
             _logger.ZLogWarning(
                 $"Resetting adapter controller {sensor.Endpoint.AdapterSerial} after I2C recovery attempts failed for {sensor.Endpoint.StationId}."
             );
-            _device.ResetController();
-            error = null;
-            return true;
+            await _device.ResetControllerAsync(cancellationToken);
+            return (true, null);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
             _logger.ZLogWarning($"Adapter controller reset failed for {sensor.Endpoint.AdapterSerial}: {ex.Message}");
-            error = ex;
-            return false;
+            return (false, ex);
         }
     }
 
@@ -539,7 +541,9 @@ public sealed class AdapterWorker : IAdapterWorker
         long sampleIndex = ++_sampleIndexes[index];
         bool isWarmup = sampleIndex <= _warmupSamples;
         await _pipeline.ProcessAsync(sensor.Endpoint, raw, sampleIndex, isWarmup, cancellationToken);
-        ReadingsCounter.Add(1, new KeyValuePair<string, object?>("station_id", sensor.Endpoint.StationId));
+        TagList tags = default;
+        tags.Add("station_id", sensor.Endpoint.StationId);
+        MeteoMeters.Readings.Add(1, in tags);
 
         _consecutiveFailures[index] = 0;
         await UpsertHealthyStatusAsync(sensor, cancellationToken);
@@ -565,11 +569,10 @@ public sealed class AdapterWorker : IAdapterWorker
             );
         }
 
-        ReadFailuresCounter.Add(
-            1,
-            new KeyValuePair<string, object?>("station_id", sensor.Endpoint.StationId),
-            new KeyValuePair<string, object?>("error", error.Message)
-        );
+        TagList tags = default;
+        tags.Add("station_id", sensor.Endpoint.StationId);
+        tags.Add("error", error.Message);
+        MeteoMeters.ReadFailures.Add(1, in tags);
 
         _consecutiveFailures[index]++;
         await UpsertOfflineStatusAsync(sensor, _consecutiveFailures[index], error.Message, cancellationToken);

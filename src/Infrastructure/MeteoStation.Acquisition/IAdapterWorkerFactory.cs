@@ -1,4 +1,4 @@
-using MeteoStation.Abstractions.Hardware;
+﻿using MeteoStation.Abstractions.Hardware;
 using MeteoStation.Configuration;
 
 namespace MeteoStation.Acquisition;
