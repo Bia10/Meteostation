@@ -1,6 +1,7 @@
-using System.Buffers;
+﻿using System.Buffers;
 using System.Globalization;
 using System.Net;
+using System.Text;
 using Bia.ValueBuffers;
 using MeteoStation.Abstractions.Storage;
 using MeteoStation.Abstractions.Telemetry;
@@ -25,6 +26,7 @@ public static class ChartEndpoints
         string? timeAmount,
         string? timeUnit,
         string? scale,
+        string? timeScale,
         string? yMin,
         string? yMax,
         MeteoStationOptions options,
@@ -45,8 +47,9 @@ public static class ChartEndpoints
         DateTimeOffset to = DateTimeOffset.UtcNow;
         ChartTimeRangeSelection timeRange = ChartTimeRange.Normalize(range, timeAmount, timeUnit);
         DateTimeOffset from = to - timeRange.Span;
+        TimeZoneInfo displayTimeZone = TimeZoneInfo.Local;
 
-        var rows = await readings.QueryAsync(
+        var rows = await readings.QueryChartAsync(
             stationId,
             from,
             to,
@@ -59,13 +62,16 @@ public static class ChartEndpoints
             timeRange.Label,
             ChartScale.Normalize(scale, yMin, yMax),
             from,
-            to
+            to,
+            displayTimeZone,
+            ChartTimeScale.Normalize(timeScale)
         );
 
         context.Response.Headers.CacheControl = "no-store, no-cache";
         context.Response.Headers.Pragma = "no-cache";
         context.Response.Headers.Expires = "0";
-        await Results.Text(svg, "image/svg+xml").ExecuteAsync(context);
+        context.Response.ContentType = "image/svg+xml; charset=utf-8";
+        await context.Response.WriteAsync(svg, cancellationToken);
     }
 
     private static string? GetDefaultStationId(MeteoStationOptions options)
@@ -95,28 +101,28 @@ internal static class SvgChartRenderer
     private const int TargetTimeTickIntervals = 4;
     private const int MaxTimeTickCount = 6;
     private const int MaxRenderedPoints = 1800;
-    private static readonly long[] TimeTickSteps =
-    [
-        TimeSpan.TicksPerSecond,
-        TimeSpan.TicksPerSecond * 5,
-        TimeSpan.TicksPerSecond * 10,
-        TimeSpan.TicksPerSecond * 15,
-        TimeSpan.TicksPerSecond * 30,
-        TimeSpan.TicksPerMinute,
-        TimeSpan.TicksPerMinute * 2,
-        TimeSpan.TicksPerMinute * 5,
-        TimeSpan.TicksPerMinute * 10,
-        TimeSpan.TicksPerMinute * 15,
-        TimeSpan.TicksPerMinute * 30,
-        TimeSpan.TicksPerHour,
-        TimeSpan.TicksPerHour * 2,
-        TimeSpan.TicksPerHour * 3,
-        TimeSpan.TicksPerHour * 6,
-        TimeSpan.TicksPerHour * 12,
-        TimeSpan.TicksPerDay,
-        TimeSpan.TicksPerDay * 2,
-        TimeSpan.TicksPerDay * 7,
-    ];
+    private static ReadOnlySpan<long> TimeTickSteps =>
+        [
+            TimeSpan.TicksPerSecond,
+            TimeSpan.TicksPerSecond * 5,
+            TimeSpan.TicksPerSecond * 10,
+            TimeSpan.TicksPerSecond * 15,
+            TimeSpan.TicksPerSecond * 30,
+            TimeSpan.TicksPerMinute,
+            TimeSpan.TicksPerMinute * 2,
+            TimeSpan.TicksPerMinute * 5,
+            TimeSpan.TicksPerMinute * 10,
+            TimeSpan.TicksPerMinute * 15,
+            TimeSpan.TicksPerMinute * 30,
+            TimeSpan.TicksPerHour,
+            TimeSpan.TicksPerHour * 2,
+            TimeSpan.TicksPerHour * 3,
+            TimeSpan.TicksPerHour * 6,
+            TimeSpan.TicksPerHour * 12,
+            TimeSpan.TicksPerDay,
+            TimeSpan.TicksPerDay * 2,
+            TimeSpan.TicksPerDay * 7,
+        ];
 
     private readonly record struct AxisSpec(
         double BucketSize,
@@ -125,22 +131,35 @@ internal static class SvgChartRenderer
         double? Ceiling = null
     );
 
+    private readonly record struct SpikeFilterSpec(double TriggerDelta, double NeighborDelta);
+
+    private readonly record struct AutoAxisSpec(
+        double BucketSize,
+        double TickStep,
+        double MinimumSpan,
+        double PaddingRatio
+    );
+
     public static string Render(
         string metric,
         ProcessedWeatherReading[] rows,
         string rangeLabel,
         ChartScaleSelection scale,
         DateTimeOffset? axisStartUtc = null,
-        DateTimeOffset? axisEndUtc = null
+        DateTimeOffset? axisEndUtc = null,
+        TimeZoneInfo? displayTimeZone = null,
+        ChartTimeScaleSelection? timeScale = null
     )
     {
         string metricLower = TryNormalizeMetric(metric, out string normalizedMetric) ? normalizedMetric : "temperature";
+        TimeZoneInfo resolvedDisplayTimeZone = displayTimeZone ?? TimeZoneInfo.Local;
         var details = GetMetricDetails(metricLower);
         ChartScaleSelection normalizedScale = ChartScale.Normalize(
             scale.Mode,
             ToQueryValue(scale.Minimum),
             ToQueryValue(scale.Maximum)
         );
+        ChartTimeScaleSelection normalizedTimeScale = ChartTimeScale.Normalize(timeScale?.Mode);
 
         if (rows.Length == 0)
             return RenderEmptyChart(ChartWidth, ChartHeight, details.DisplayName, rangeLabel);
@@ -165,6 +184,7 @@ internal static class SvgChartRenderer
                 return RenderEmptyChart(ChartWidth, ChartHeight, details.DisplayName, rangeLabel);
 
             SortByTimestamp(timestamps, values, valueCount);
+            DampenIsolatedSpikes(metricLower, values, valueCount);
 
             (double min, double max) = CalculateValueRange(values, valueCount);
 
@@ -178,15 +198,18 @@ internal static class SvgChartRenderer
                 out double tickStep
             );
 
-            long firstTimestamp = ResolveAxisTimestamp(axisStartUtc, timestamps[0]);
-            long lastTimestamp = ResolveAxisTimestamp(axisEndUtc, timestamps[valueCount - 1]);
-            if (lastTimestamp <= firstTimestamp)
-            {
-                firstTimestamp = timestamps[0];
-                lastTimestamp = timestamps[valueCount - 1];
-            }
+            ResolveTimeAxis(
+                timestamps,
+                valueCount,
+                axisStartUtc,
+                axisEndUtc,
+                normalizedTimeScale,
+                out long firstTimestamp,
+                out long lastTimestamp
+            );
 
-            string pointMarkup = BuildPointMarkup(
+            string chartId = CreateChartId(metricLower, firstTimestamp, lastTimestamp);
+            string seriesMarkup = BuildSeriesMarkup(
                 values,
                 timestamps,
                 valueCount,
@@ -194,7 +217,10 @@ internal static class SvgChartRenderer
                 lastTimestamp,
                 axisMin,
                 axisMax,
+                chartId,
+                details.ColorEnd,
                 out double firstX,
+                out double firstY,
                 out double lastX,
                 out double lastY
             );
@@ -208,14 +234,18 @@ internal static class SvgChartRenderer
                 currentVal,
                 firstTimestamp,
                 lastTimestamp,
-                pointMarkup,
+                chartId,
+                seriesMarkup,
                 firstX,
+                firstY,
                 lastX,
                 lastY,
                 axisMin,
                 axisMax,
                 tickStep,
-                normalizedScale.Mode
+                normalizedScale.Mode,
+                normalizedTimeScale.Mode,
+                resolvedDisplayTimeZone
             );
         }
         finally
@@ -238,8 +268,99 @@ internal static class SvgChartRenderer
     private static string? ToQueryValue(double? value) =>
         value is double concreteValue ? ChartScale.FormatQueryValue(concreteValue) : null;
 
+    private static string CreateChartId(string metricLower, long firstTimestamp, long lastTimestamp) =>
+        string.Create(CultureInfo.InvariantCulture, $"{metricLower}-{firstTimestamp:x}-{lastTimestamp:x}");
+
     private static long ResolveAxisTimestamp(DateTimeOffset? timestamp, long fallbackUtcTicks) =>
         timestamp?.UtcTicks ?? fallbackUtcTicks;
+
+    private static void ResolveTimeAxis(
+        Span<long> timestamps,
+        int valueCount,
+        DateTimeOffset? requestedStartUtc,
+        DateTimeOffset? requestedEndUtc,
+        ChartTimeScaleSelection timeScale,
+        out long firstTimestamp,
+        out long lastTimestamp
+    )
+    {
+        long requestedStart = ResolveAxisTimestamp(requestedStartUtc, timestamps[0]);
+        long requestedEnd = ResolveAxisTimestamp(requestedEndUtc, timestamps[valueCount - 1]);
+        if (requestedEnd <= requestedStart)
+        {
+            requestedStart = timestamps[0];
+            requestedEnd = timestamps[valueCount - 1];
+        }
+
+        if (timeScale.Mode == ChartTimeScale.Auto)
+        {
+            ResolveFittedTimeAxis(
+                timestamps,
+                valueCount,
+                requestedStart,
+                requestedEnd,
+                out firstTimestamp,
+                out lastTimestamp
+            );
+            return;
+        }
+
+        firstTimestamp = requestedStart;
+        lastTimestamp = requestedEnd;
+        if (lastTimestamp > firstTimestamp)
+        {
+            return;
+        }
+
+        firstTimestamp = timestamps[0];
+        lastTimestamp = timestamps[valueCount - 1];
+    }
+
+    private static void ResolveFittedTimeAxis(
+        Span<long> timestamps,
+        int valueCount,
+        long requestedStart,
+        long requestedEnd,
+        out long firstTimestamp,
+        out long lastTimestamp
+    )
+    {
+        long dataStart = timestamps[0];
+        long dataEnd = timestamps[valueCount - 1];
+        long dataSpan = dataEnd - dataStart;
+        if (dataSpan <= 0)
+        {
+            long requestedSpan =
+                requestedEnd > requestedStart ? requestedEnd - requestedStart : TimeSpan.TicksPerMinute;
+            long halfWindow = Math.Clamp(requestedSpan / 2, TimeSpan.TicksPerSecond * 30, TimeSpan.TicksPerMinute * 5);
+            firstTimestamp = dataStart - halfWindow;
+            lastTimestamp = dataEnd + halfWindow;
+            return;
+        }
+
+        long padding = CalculateAutoTimePadding(dataSpan);
+        firstTimestamp = dataStart - padding;
+        lastTimestamp = dataEnd + padding;
+        if (requestedEnd > requestedStart)
+        {
+            firstTimestamp = Math.Max(requestedStart, firstTimestamp);
+            lastTimestamp = Math.Min(requestedEnd, lastTimestamp);
+        }
+
+        if (lastTimestamp > firstTimestamp)
+        {
+            return;
+        }
+
+        firstTimestamp = dataStart;
+        lastTimestamp = dataEnd;
+    }
+
+    private static long CalculateAutoTimePadding(long dataSpanTicks)
+    {
+        long padding = dataSpanTicks / 20;
+        return Math.Clamp(padding, TimeSpan.TicksPerSecond * 5, TimeSpan.TicksPerMinute * 15);
+    }
 
     internal static bool TryNormalizeMetric(string? metric, out string normalizedMetric)
     {
@@ -427,6 +548,11 @@ internal static class SvgChartRenderer
         int valueCount = 0;
         for (int i = 0; i < rows.Length; i++)
         {
+            if (!IsChartableReading(metricLower, in rows[i]))
+            {
+                continue;
+            }
+
             if (stride > 1 && i != 0 && i != rows.Length - 1 && i % stride != 0)
             {
                 continue;
@@ -445,6 +571,71 @@ internal static class SvgChartRenderer
         return valueCount;
     }
 
+    private static bool IsChartableReading(string metricLower, in ProcessedWeatherReading row)
+    {
+        if (row.Quality is ReadingQuality.Suspicious or ReadingQuality.Failed)
+        {
+            return false;
+        }
+
+        if (!row.IsWarmup && row.Quality is not ReadingQuality.Warmup)
+        {
+            return true;
+        }
+
+        return !IsWarmupSensitiveMetric(metricLower);
+    }
+
+    private static bool IsWarmupSensitiveMetric(string metricLower) =>
+        metricLower switch
+        {
+            "gas"
+            or "gas_resistance"
+            or "gas_resistance_ohms"
+            or "gas_score"
+            or "iaq"
+            or "gas_score_percent"
+            or "estimated_iaq"
+            or "estimated_iaq_index"
+            or "humidity_compensated_gas_score"
+            or "humidity_compensated_gas_score_percent"
+            or "gas_load"
+            or "gas_load_percent"
+            or "estimated_eco2"
+            or "estimated_eco2_ppm"
+            or "estimated_bvoc"
+            or "estimated_bvoc_ppm"
+            or "gas_conductance"
+            or "gas_conductance_micro_siemens"
+            or "gas_baseline_ratio"
+            or "log_gas_resistance"
+            or "log10_gas_resistance"
+            or "gas_baseline_log_delta"
+            or "gas_baseline_log10_delta" => true,
+            _ => false,
+        };
+
+    private static void DampenIsolatedSpikes(string metricLower, Span<double> values, int valueCount)
+    {
+        if (valueCount < 3 || !TryGetSpikeFilterSpec(metricLower, out var spec))
+        {
+            return;
+        }
+
+        for (int i = 1; i < valueCount - 1; i++)
+        {
+            double previous = values[i - 1];
+            double current = values[i];
+            double next = values[i + 1];
+            double neighborDelta = Math.Abs(next - previous);
+            double smallerSpikeDelta = Math.Min(Math.Abs(current - previous), Math.Abs(current - next));
+            if (neighborDelta <= spec.NeighborDelta && smallerSpikeDelta >= spec.TriggerDelta)
+            {
+                values[i] = (previous + next) / 2.0;
+            }
+        }
+    }
+
     private static (double Min, double Max) CalculateValueRange(Span<double> values, int valueCount)
     {
         double min = values[0];
@@ -460,7 +651,7 @@ internal static class SvgChartRenderer
         return (min, max);
     }
 
-    private static string BuildPointMarkup(
+    private static string BuildSeriesMarkup(
         Span<double> values,
         Span<long> timestamps,
         int valueCount,
@@ -468,32 +659,112 @@ internal static class SvgChartRenderer
         long lastTimestamp,
         double axisMin,
         double axisMax,
+        string chartId,
+        string isolatedPointColor,
         out double firstX,
+        out double firstY,
         out double lastX,
         out double lastY
     )
     {
-        Span<char> initialBuffer = stackalloc char[1024];
-        var points = new ValueStringBuilder(initialBuffer);
-        points.EnsureCapacity(valueCount * 16);
+        var seriesMarkup = new StringBuilder(valueCount * 32);
         firstX = 0.0;
+        firstY = 0.0;
         lastX = 0.0;
         lastY = 0.0;
+        bool hasFirstPoint = false;
+        long gapThreshold = CalculateGapThreshold(timestamps, valueCount);
+        int segmentStart = 0;
+
+        for (int i = 1; i <= valueCount; i++)
+        {
+            bool isSegmentEnd = i == valueCount || timestamps[i] - timestamps[i - 1] > gapThreshold;
+            if (!isSegmentEnd)
+            {
+                continue;
+            }
+
+            AppendSeriesSegment(
+                seriesMarkup,
+                values,
+                timestamps,
+                valueCount,
+                segmentStart,
+                i - 1,
+                firstTimestamp,
+                lastTimestamp,
+                axisMin,
+                axisMax,
+                chartId,
+                isolatedPointColor,
+                ref hasFirstPoint,
+                ref firstX,
+                ref firstY,
+                ref lastX,
+                ref lastY
+            );
+            segmentStart = i;
+        }
+
+        return seriesMarkup.ToString();
+    }
+
+    private static void AppendSeriesSegment(
+        StringBuilder seriesMarkup,
+        Span<double> values,
+        Span<long> timestamps,
+        int valueCount,
+        int start,
+        int end,
+        long firstTimestamp,
+        long lastTimestamp,
+        double axisMin,
+        double axisMax,
+        string chartId,
+        string isolatedPointColor,
+        ref bool hasFirstPoint,
+        ref double firstX,
+        ref double firstY,
+        ref double lastX,
+        ref double lastY
+    )
+    {
+        Span<char> initialBuffer = stackalloc char[1024];
+        var points = new ValueStringBuilder(initialBuffer);
+        points.EnsureCapacity((end - start + 1) * 16);
+        double segmentFirstX = 0.0;
+        double segmentFirstY = 0.0;
 
         try
         {
-            for (int i = 0; i < valueCount; i++)
+            for (int pointIndex = start; pointIndex <= end; pointIndex++)
             {
-                double x = CalculateX(i, valueCount, timestamps[i], firstTimestamp, lastTimestamp, PlotLeft, PlotRight);
-                double y = CalculateY(values[i], axisMin, axisMax, PlotTop, PlotBottom);
-                if (i > 0)
+                double x = CalculateX(
+                    pointIndex,
+                    valueCount,
+                    timestamps[pointIndex],
+                    firstTimestamp,
+                    lastTimestamp,
+                    PlotLeft,
+                    PlotRight
+                );
+                double y = CalculateY(values[pointIndex], axisMin, axisMax, PlotTop, PlotBottom);
+                if (pointIndex > start)
                 {
                     points.Append(' ');
                 }
 
-                if (i == 0)
+                if (!hasFirstPoint)
                 {
                     firstX = x;
+                    firstY = y;
+                    hasFirstPoint = true;
+                }
+
+                if (pointIndex == start)
+                {
+                    segmentFirstX = x;
+                    segmentFirstY = y;
                 }
 
                 lastX = x;
@@ -503,12 +774,84 @@ internal static class SvgChartRenderer
                 AppendCoordinate(ref points, y);
             }
 
-            return points.ToString();
+            string pointMarkup = points.ToString();
+            if (end > start)
+            {
+                seriesMarkup.Append(
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"""
+                          <polyline points="{pointMarkup}" fill="none" stroke="url(#lineGrad-{chartId})" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+
+                        """
+                    )
+                );
+                return;
+            }
+
+            seriesMarkup.Append(
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"""
+                      <circle cx="{segmentFirstX:0.0}" cy="{segmentFirstY:0.0}" r="3.2" fill="#101218" stroke="{isolatedPointColor}" stroke-opacity="0.72" stroke-width="2" />
+
+                    """
+                )
+            );
         }
-        catch
+        finally
         {
             points.Dispose();
-            throw;
+        }
+    }
+
+    private static long CalculateGapThreshold(Span<long> timestamps, int valueCount)
+    {
+        if (valueCount < 3)
+        {
+            return long.MaxValue;
+        }
+
+        long[]? rentedDeltas = null;
+        Span<long> deltas =
+            valueCount <= 1024
+                ? stackalloc long[valueCount - 1]
+                : (rentedDeltas = ArrayPool<long>.Shared.Rent(valueCount - 1)).AsSpan(0, valueCount - 1);
+
+        try
+        {
+            int deltaCount = 0;
+            for (int i = 1; i < valueCount; i++)
+            {
+                long delta = timestamps[i] - timestamps[i - 1];
+                if (delta > 0)
+                {
+                    deltas[deltaCount] = delta;
+                    deltaCount++;
+                }
+            }
+
+            if (deltaCount < 2)
+            {
+                return long.MaxValue;
+            }
+
+            deltas[..deltaCount].Sort();
+            long medianDelta = deltas[deltaCount / 2];
+            if (medianDelta <= 0)
+            {
+                return long.MaxValue;
+            }
+
+            long adaptiveThreshold = medianDelta > long.MaxValue / 8 ? long.MaxValue : medianDelta * 8;
+            return Math.Max(adaptiveThreshold, TimeSpan.TicksPerSecond * 10);
+        }
+        finally
+        {
+            if (rentedDeltas is not null)
+            {
+                ArrayPool<long>.Shared.Return(rentedDeltas);
+            }
         }
     }
 
@@ -524,14 +867,18 @@ internal static class SvgChartRenderer
         double currentVal,
         long firstTimestamp,
         long lastTimestamp,
-        string pointMarkup,
+        string chartId,
+        string seriesMarkup,
         double firstX,
+        double firstY,
         double lastX,
         double lastY,
         double axisMin,
         double axisMax,
         double tickStep,
-        string scaleMode
+        string scaleMode,
+        string timeScaleMode,
+        TimeZoneInfo displayTimeZone
     )
     {
         string axisMarkup = RenderAxisMarkup(PlotLeft, PlotTop, PlotRight, PlotBottom, axisMin, axisMax, tickStep);
@@ -541,23 +888,30 @@ internal static class SvgChartRenderer
             PlotRight,
             PlotBottom,
             firstTimestamp,
-            lastTimestamp
+            lastTimestamp,
+            displayTimeZone
         );
-        string chartId = string.Create(
-            CultureInfo.InvariantCulture,
-            $"{metricLower}-{firstTimestamp:x}-{lastTimestamp:x}"
-        );
+        string timeAxisLabel = WebUtility.HtmlEncode(FormatTimeAxisLabel(displayTimeZone, lastTimestamp));
         string safeDisplayName = WebUtility.HtmlEncode(details.DisplayName);
         string safeRangeLabel = WebUtility.HtmlEncode(rangeLabel);
         string safeUnit = WebUtility.HtmlEncode(details.Unit);
         string currentText = FormatValue(currentVal, details.Unit);
+        string safeCurrentText = WebUtility.HtmlEncode(currentText);
         string axisMinText = FormatValue(axisMin, details.Unit);
         string axisMaxText = FormatValue(axisMax, details.Unit);
         string scaleText = ChartScale.GetDisplayName(scaleMode);
+        string timeScaleText = ChartTimeScale.GetDisplayName(timeScaleMode);
         int innerWidth = ChartWidth - 1;
         int innerHeight = ChartHeight - 1;
         int timeAxisLabelY = ChartHeight - 16;
         int unitLabelY = PlotTop - 18;
+        bool labelOnRight = lastX <= PlotRight - 112.0;
+        double latestLabelX = labelOnRight ? lastX + 15.0 : lastX - 15.0;
+        double latestLabelY = Math.Clamp(lastY - 13.0, PlotTop + 18.0, PlotBottom - 8.0);
+        double latestLabelWidth = Math.Clamp((currentText.Length * 8.0) + 18.0, 58.0, 132.0);
+        double latestLabelRectX = labelOnRight ? latestLabelX - 8.0 : latestLabelX + 8.0 - latestLabelWidth;
+        double latestLabelRectY = latestLabelY - 17.0;
+        string latestLabelAnchor = labelOnRight ? "start" : "end";
 
         return string.Create(
             CultureInfo.InvariantCulture,
@@ -566,13 +920,9 @@ internal static class SvgChartRenderer
             <title>{safeDisplayName} chart</title>
             <desc>{safeDisplayName} readings for the selected {safeRangeLabel} range with labeled time and value axes.</desc>
             <defs>
-              <linearGradient id="lineGrad-{chartId}" x1="0%" y1="0%" x2="100%" y2="0%">
+              <linearGradient id="lineGrad-{chartId}" gradientUnits="userSpaceOnUse" x1="{PlotLeft}" y1="{PlotTop}" x2="{PlotRight}" y2="{PlotTop}">
                 <stop offset="0%" stop-color="{details.ColorStart}" />
                 <stop offset="100%" stop-color="{details.ColorEnd}" />
-              </linearGradient>
-              <linearGradient id="areaGrad-{chartId}" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stop-color="{details.ColorStart}" stop-opacity="0.12" />
-                <stop offset="100%" stop-color="{details.ColorStart}" stop-opacity="0.00" />
               </linearGradient>
               <clipPath id="plotClip-{chartId}">
                 <rect x="{PlotLeft - PlotClipPadding}" y="{PlotTop - PlotClipPadding}" width="{PlotRight - PlotLeft + (PlotClipPadding * 2)}" height="{PlotBottom - PlotTop + (PlotClipPadding * 2)}" />
@@ -583,8 +933,8 @@ internal static class SvgChartRenderer
             <rect x="0.5" y="0.5" width="{innerWidth}" height="{innerHeight}" fill="none" stroke="rgba(148, 163, 184, 0.22)" stroke-width="1" rx="8" ry="8"/>
 
             <text x="{PlotLeft}" y="42" font-family="system-ui, sans-serif" font-size="26" font-weight="700" fill="#f8fafc">{safeDisplayName}</text>
-            <text x="{PlotLeft}" y="72" font-family="system-ui, sans-serif" font-size="17" font-weight="500" fill="#94a3b8">Last {safeRangeLabel} · current {currentText} · {scaleText} scale {axisMinText}-{axisMaxText}</text>
-            <text x="{PlotLeft}" y="{timeAxisLabelY}" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#94a3b8">Time (UTC)</text>
+            <text x="{PlotLeft}" y="72" font-family="system-ui, sans-serif" font-size="17" font-weight="500" fill="#94a3b8">Last {safeRangeLabel} · {timeScaleText} · current {currentText} · {scaleText} scale {axisMinText}-{axisMaxText}</text>
+            <text x="{PlotLeft}" y="{timeAxisLabelY}" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#94a3b8">{timeAxisLabel}</text>
             <text x="{PlotLeft
                 - 74}" y="{unitLabelY}" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#94a3b8">{safeUnit}</text>
 
@@ -592,12 +942,15 @@ internal static class SvgChartRenderer
             {timeAxisMarkup}
             <line x1="{PlotLeft}" y1="{PlotBottom}" x2="{PlotRight}" y2="{PlotBottom}" stroke="rgba(148, 163, 184, 0.44)" stroke-width="1.5" />
             <line x1="{PlotLeft}" y1="{PlotTop}" x2="{PlotLeft}" y2="{PlotBottom}" stroke="rgba(148, 163, 184, 0.44)" stroke-width="1.5" />
+            <line x1="{PlotLeft}" y1="{lastY:0.0}" x2="{PlotRight}" y2="{lastY:0.0}" stroke="{details.ColorEnd}" stroke-opacity="0.16" stroke-width="1.1" stroke-dasharray="6 8" />
 
             <g clip-path="url(#plotClip-{chartId})">
-              <polygon points="{pointMarkup} {lastX:0.0},{PlotBottom:0.0} {firstX:0.0},{PlotBottom:0.0}" fill="url(#areaGrad-{chartId})" />
-              <polyline points="{pointMarkup}" fill="none" stroke="url(#lineGrad-{chartId})" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+            {seriesMarkup}
+              <circle cx="{firstX:0.0}" cy="{firstY:0.0}" r="3.4" fill="#101218" stroke="{details.ColorStart}" stroke-opacity="0.72" stroke-width="2" />
             </g>
             <circle cx="{lastX:0.0}" cy="{lastY:0.0}" r="5.4" fill="#101218" stroke="{details.ColorEnd}" stroke-width="2.6" />
+            <rect x="{latestLabelRectX:0.0}" y="{latestLabelRectY:0.0}" width="{latestLabelWidth:0.0}" height="24" rx="6" ry="6" fill="#101218" fill-opacity="0.92" stroke="{details.ColorEnd}" stroke-opacity="0.42" stroke-width="1" />
+            <text x="{latestLabelX:0.0}" y="{latestLabelY:0.0}" font-family="system-ui, sans-serif" font-size="13" font-weight="800" fill="#f8fafc" text-anchor="{latestLabelAnchor}">{safeCurrentText}</text>
             </svg>
             """
         );
@@ -686,7 +1039,7 @@ internal static class SvgChartRenderer
 
         if (scale.Mode == ChartScale.Auto)
         {
-            CalculateDynamicAxis(min, max, out axisMin, out axisMax, out tickStep);
+            CalculateDynamicAxis(metricLower, min, max, out axisMin, out axisMax, out tickStep);
             return;
         }
 
@@ -696,7 +1049,7 @@ internal static class SvgChartRenderer
             return;
         }
 
-        CalculateDynamicAxis(min, max, out axisMin, out axisMax, out tickStep);
+        CalculateDynamicAxis(metricLower, min, max, out axisMin, out axisMax, out tickStep);
     }
 
     private static void CalculateCustomAxis(
@@ -752,6 +1105,7 @@ internal static class SvgChartRenderer
     }
 
     private static void CalculateDynamicAxis(
+        string metricLower,
         double min,
         double max,
         out double axisMin,
@@ -759,6 +1113,12 @@ internal static class SvgChartRenderer
         out double tickStep
     )
     {
+        if (TryGetAutoAxisSpec(metricLower, out var spec))
+        {
+            CalculateQuantizedAutoAxis(min, max, spec, out axisMin, out axisMax, out tickStep);
+            return;
+        }
+
         if (Math.Abs(max - min) < 0.0001)
         {
             double padding = Math.Max(Math.Abs(min) * 0.02, 1.0);
@@ -777,41 +1137,143 @@ internal static class SvgChartRenderer
         }
     }
 
+    private static void CalculateQuantizedAutoAxis(
+        double min,
+        double max,
+        AutoAxisSpec spec,
+        out double axisMin,
+        out double axisMax,
+        out double tickStep
+    )
+    {
+        tickStep = spec.TickStep;
+        double range = Math.Abs(max - min);
+        if (range < 0.0001)
+        {
+            range = spec.MinimumSpan;
+        }
+
+        double padding = Math.Max(range * spec.PaddingRatio, spec.BucketSize / 2.0);
+        double requestedMin = min - padding;
+        double requestedMax = max + padding;
+        axisMin = Math.Floor(requestedMin / spec.BucketSize) * spec.BucketSize;
+        double minimumAxisMax = axisMin + (Math.Ceiling(spec.MinimumSpan / spec.BucketSize) * spec.BucketSize);
+        axisMax = Math.Max(minimumAxisMax, Math.Ceiling(requestedMax / spec.BucketSize) * spec.BucketSize);
+
+        if (axisMin > min)
+        {
+            axisMin -= spec.BucketSize;
+        }
+
+        if (axisMax < max)
+        {
+            axisMax += spec.BucketSize;
+        }
+    }
+
     private static bool TryGetAxisSpec(string metricLower, out AxisSpec spec)
     {
         spec = metricLower switch
         {
-            "temperature" or "temperature_c" => new AxisSpec(5.0, 1.0),
-            "dew" or "dewpoint" or "dew_point" or "dew_point_c" => new AxisSpec(5.0, 1.0),
-            "frost" or "frost_point" or "frost_point_c" => new AxisSpec(5.0, 1.0),
-            "wet_bulb" or "wet_bulb_temperature" or "wet_bulb_temperature_c" => new AxisSpec(5.0, 1.0),
-            "heat_index" or "heat_index_c" => new AxisSpec(5.0, 1.0),
-            "humidex" or "humidex_c" => new AxisSpec(5.0, 1.0),
-            "apparent_temperature" or "apparent_temperature_c" => new AxisSpec(5.0, 1.0),
-            "pressure" or "pressure_hpa" or "sea_level_pressure" or "sea_level_pressure_hpa" => new AxisSpec(10.0, 2.0),
+            "temperature" or "temperature_c" => new AxisSpec(1.0, 0.5),
+            "dew" or "dewpoint" or "dew_point" or "dew_point_c" => new AxisSpec(1.0, 0.5),
+            "frost" or "frost_point" or "frost_point_c" => new AxisSpec(1.0, 0.5),
+            "wet_bulb" or "wet_bulb_temperature" or "wet_bulb_temperature_c" => new AxisSpec(1.0, 0.5),
+            "heat_index" or "heat_index_c" => new AxisSpec(1.0, 0.5),
+            "humidex" or "humidex_c" => new AxisSpec(1.0, 0.5),
+            "apparent_temperature" or "apparent_temperature_c" => new AxisSpec(1.0, 0.5),
+            "pressure" or "pressure_hpa" or "sea_level_pressure" or "sea_level_pressure_hpa" => new AxisSpec(1.0, 0.2),
             "pressure_trend" or "pressuretrend" or "pressure_trend_hpa_1h" => new AxisSpec(2.0, 0.5),
-            "humidity" or "humidity_percent" or "relative_humidity_ratio" => new AxisSpec(100.0, 25.0, 0.0, 100.0),
-            "gas_score" or "gas_score_percent" => new AxisSpec(100.0, 25.0, 0.0, 100.0),
-            "humidity_compensated_gas_score" or "humidity_compensated_gas_score_percent" => new AxisSpec(
-                100.0,
-                25.0,
-                0.0,
-                100.0
-            ),
-            "gas_load" or "gas_load_percent" => new AxisSpec(100.0, 25.0, 0.0, 100.0),
-            "condensation_risk" or "condensation_risk_percent" => new AxisSpec(100.0, 25.0, 0.0, 100.0),
-            "relative_air_density" or "relative_air_density_percent" => new AxisSpec(100.0, 25.0, 0.0, 100.0),
-            "estimated_iaq" or "estimated_iaq_index" => new AxisSpec(500.0, 100.0, 0.0, 500.0),
-            "estimated_eco2" or "estimated_eco2_ppm" => new AxisSpec(500.0, 100.0, 0.0),
-            "estimated_bvoc" or "estimated_bvoc_ppm" => new AxisSpec(1.0, 0.2, 0.0),
-            "vpd" or "vapor_pressure_deficit" or "vapor_pressure_deficit_hpa" => new AxisSpec(1.0, 0.2, 0.0),
-            "actual_vapor_pressure" or "actual_vapor_pressure_hpa" => new AxisSpec(10.0, 2.0, 0.0),
-            "saturation_vapor_pressure" or "saturation_vapor_pressure_hpa" => new AxisSpec(10.0, 2.0, 0.0),
-            "absolute_humidity" or "absolutehumidity" or "absolute_humidity_g_m3" => new AxisSpec(10.0, 2.0, 0.0),
+            "humidity" or "humidity_percent" or "relative_humidity_ratio" => new AxisSpec(5.0, 1.0),
+            "gas_score" or "gas_score_percent" => new AxisSpec(10.0, 2.0),
+            "humidity_compensated_gas_score" or "humidity_compensated_gas_score_percent" => new AxisSpec(10.0, 2.0),
+            "gas_load" or "gas_load_percent" => new AxisSpec(10.0, 2.0),
+            "condensation_risk" or "condensation_risk_percent" => new AxisSpec(10.0, 2.0),
+            "relative_air_density" or "relative_air_density_percent" => new AxisSpec(5.0, 1.0),
+            "estimated_iaq" or "estimated_iaq_index" => new AxisSpec(100.0, 25.0),
+            "estimated_eco2" or "estimated_eco2_ppm" => new AxisSpec(100.0, 25.0),
+            "estimated_bvoc" or "estimated_bvoc_ppm" => new AxisSpec(0.2, 0.05),
+            "vpd" or "vapor_pressure_deficit" or "vapor_pressure_deficit_hpa" => new AxisSpec(1.0, 0.2),
+            "actual_vapor_pressure" or "actual_vapor_pressure_hpa" => new AxisSpec(1.0, 0.2),
+            "saturation_vapor_pressure" or "saturation_vapor_pressure_hpa" => new AxisSpec(1.0, 0.2),
+            "absolute_humidity" or "absolutehumidity" or "absolute_humidity_g_m3" => new AxisSpec(1.0, 0.2),
             _ => default,
         };
 
         return spec.BucketSize > 0.0 && spec.TickStep > 0.0;
+    }
+
+    private static bool TryGetAutoAxisSpec(string metricLower, out AutoAxisSpec spec)
+    {
+        spec = metricLower switch
+        {
+            "temperature" or "temperature_c" => new AutoAxisSpec(0.5, 0.5, 2.0, 0.14),
+            "dew" or "dewpoint" or "dew_point" or "dew_point_c" => new AutoAxisSpec(0.5, 0.5, 2.0, 0.14),
+            "frost" or "frost_point" or "frost_point_c" => new AutoAxisSpec(0.5, 0.5, 2.0, 0.14),
+            "wet_bulb" or "wet_bulb_temperature" or "wet_bulb_temperature_c" => new AutoAxisSpec(0.5, 0.5, 2.0, 0.14),
+            "heat_index" or "heat_index_c" => new AutoAxisSpec(0.5, 0.5, 2.0, 0.14),
+            "humidex" or "humidex_c" => new AutoAxisSpec(0.5, 0.5, 2.0, 0.14),
+            "apparent_temperature" or "apparent_temperature_c" => new AutoAxisSpec(0.5, 0.5, 2.0, 0.14),
+            "pressure" or "pressure_hpa" or "sea_level_pressure" or "sea_level_pressure_hpa" => new AutoAxisSpec(
+                0.2,
+                0.2,
+                1.0,
+                0.12
+            ),
+            "pressure_trend" or "pressuretrend" or "pressure_trend_hpa_1h" => new AutoAxisSpec(0.5, 0.5, 2.0, 0.12),
+            "humidity" or "humidity_percent" or "relative_humidity_ratio" => new AutoAxisSpec(1.0, 1.0, 4.0, 0.12),
+            "gas_score" or "gas_score_percent" => new AutoAxisSpec(2.0, 2.0, 10.0, 0.12),
+            "humidity_compensated_gas_score" or "humidity_compensated_gas_score_percent" => new AutoAxisSpec(
+                2.0,
+                2.0,
+                10.0,
+                0.12
+            ),
+            "gas_load" or "gas_load_percent" => new AutoAxisSpec(2.0, 2.0, 10.0, 0.12),
+            "condensation_risk" or "condensation_risk_percent" => new AutoAxisSpec(2.0, 2.0, 10.0, 0.12),
+            "relative_air_density" or "relative_air_density_percent" => new AutoAxisSpec(1.0, 1.0, 4.0, 0.12),
+            "estimated_iaq" or "estimated_iaq_index" => new AutoAxisSpec(25.0, 25.0, 100.0, 0.12),
+            "estimated_eco2" or "estimated_eco2_ppm" => new AutoAxisSpec(25.0, 25.0, 100.0, 0.12),
+            "estimated_bvoc" or "estimated_bvoc_ppm" => new AutoAxisSpec(0.05, 0.05, 0.2, 0.12),
+            "vpd" or "vapor_pressure_deficit" or "vapor_pressure_deficit_hpa" => new AutoAxisSpec(0.2, 0.2, 1.0, 0.12),
+            "actual_vapor_pressure" or "actual_vapor_pressure_hpa" => new AutoAxisSpec(0.2, 0.2, 1.0, 0.12),
+            "saturation_vapor_pressure" or "saturation_vapor_pressure_hpa" => new AutoAxisSpec(0.2, 0.2, 1.0, 0.12),
+            "absolute_humidity" or "absolutehumidity" or "absolute_humidity_g_m3" => new AutoAxisSpec(
+                0.2,
+                0.2,
+                1.0,
+                0.12
+            ),
+            _ => default,
+        };
+
+        return spec.BucketSize > 0.0 && spec.TickStep > 0.0 && spec.MinimumSpan > 0.0;
+    }
+
+    private static bool TryGetSpikeFilterSpec(string metricLower, out SpikeFilterSpec spec)
+    {
+        spec = metricLower switch
+        {
+            "temperature" or "temperature_c" => new SpikeFilterSpec(0.35, 0.25),
+            "dew" or "dewpoint" or "dew_point" or "dew_point_c" => new SpikeFilterSpec(0.35, 0.25),
+            "frost" or "frost_point" or "frost_point_c" => new SpikeFilterSpec(0.35, 0.25),
+            "wet_bulb" or "wet_bulb_temperature" or "wet_bulb_temperature_c" => new SpikeFilterSpec(0.35, 0.25),
+            "heat_index" or "heat_index_c" => new SpikeFilterSpec(0.35, 0.25),
+            "humidex" or "humidex_c" => new SpikeFilterSpec(0.35, 0.25),
+            "apparent_temperature" or "apparent_temperature_c" => new SpikeFilterSpec(0.35, 0.25),
+            "humidity" or "humidity_percent" or "relative_humidity_ratio" => new SpikeFilterSpec(1.5, 0.75),
+            "pressure" or "pressure_hpa" or "sea_level_pressure" or "sea_level_pressure_hpa" => new SpikeFilterSpec(
+                0.35,
+                0.2
+            ),
+            "vpd" or "vapor_pressure_deficit" or "vapor_pressure_deficit_hpa" => new SpikeFilterSpec(0.35, 0.2),
+            "actual_vapor_pressure" or "actual_vapor_pressure_hpa" => new SpikeFilterSpec(0.35, 0.2),
+            "saturation_vapor_pressure" or "saturation_vapor_pressure_hpa" => new SpikeFilterSpec(0.35, 0.2),
+            "absolute_humidity" or "absolutehumidity" or "absolute_humidity_g_m3" => new SpikeFilterSpec(0.35, 0.2),
+            _ => default,
+        };
+
+        return spec.TriggerDelta > 0.0 && spec.NeighborDelta >= 0.0;
     }
 
     private static double NiceNumber(double value, bool round)
@@ -894,10 +1356,9 @@ internal static class SvgChartRenderer
 
             return axisMarkup.ToString();
         }
-        catch
+        finally
         {
             axisMarkup.Dispose();
-            throw;
         }
     }
 
@@ -907,7 +1368,8 @@ internal static class SvgChartRenderer
         int plotRight,
         int plotBottom,
         long firstTimestamp,
-        long lastTimestamp
+        long lastTimestamp,
+        TimeZoneInfo displayTimeZone
     )
     {
         long axisSpanTicks = lastTimestamp - firstTimestamp;
@@ -917,21 +1379,21 @@ internal static class SvgChartRenderer
         }
 
         long stepTicks = ChooseTimeTickStep(axisSpanTicks);
-        DateTime startUtc = new(firstTimestamp, DateTimeKind.Utc);
-        DateTime endUtc = new(lastTimestamp, DateTimeKind.Utc);
-        DateTime firstTickUtc = AlignFirstTimeTick(startUtc, stepTicks);
-        int tickCount = CountTimeTicks(firstTickUtc, endUtc, stepTicks);
+        DateTimeOffset startLocal = ConvertUtcTicks(firstTimestamp, displayTimeZone);
+        DateTimeOffset endLocal = ConvertUtcTicks(lastTimestamp, displayTimeZone);
+        DateTimeOffset firstTickLocal = AlignFirstTimeTick(startLocal, stepTicks, displayTimeZone);
+        int tickCount = CountTimeTicks(firstTickLocal, endLocal, stepTicks, displayTimeZone);
 
         while (tickCount > MaxTimeTickCount && TryGetNextTimeTickStep(stepTicks, out long nextStepTicks))
         {
             stepTicks = nextStepTicks;
-            firstTickUtc = AlignFirstTimeTick(startUtc, stepTicks);
-            tickCount = CountTimeTicks(firstTickUtc, endUtc, stepTicks);
+            firstTickLocal = AlignFirstTimeTick(startLocal, stepTicks, displayTimeZone);
+            tickCount = CountTimeTicks(firstTickLocal, endLocal, stepTicks, displayTimeZone);
         }
 
         if (tickCount == 0)
         {
-            firstTickUtc = new DateTime(firstTimestamp + (axisSpanTicks / 2), DateTimeKind.Utc);
+            firstTickLocal = ConvertUtcTicks(firstTimestamp + (axisSpanTicks / 2), displayTimeZone);
             stepTicks = axisSpanTicks;
             tickCount = 1;
         }
@@ -945,14 +1407,14 @@ internal static class SvgChartRenderer
         try
         {
             for (
-                DateTime tickUtc = firstTickUtc;
-                tickUtc <= endUtc && tickGuard < tickCount && tickGuard < MaxTimeTickCount;
-                tickUtc = tickUtc.AddTicks(stepTicks)
+                DateTimeOffset tickLocal = firstTickLocal;
+                tickLocal <= endLocal && tickGuard < tickCount && tickGuard < MaxTimeTickCount;
+                tickLocal = AddLocalTicks(tickLocal, stepTicks, displayTimeZone)
             )
             {
-                long tickTicks = tickUtc.Ticks;
+                long tickTicks = tickLocal.UtcTicks;
                 double x = CalculateX(0, 2, tickTicks, firstTimestamp, lastTimestamp, plotLeft, plotRight);
-                string label = FormatTimeTickLabel(tickUtc, axisSpanTicks, stepTicks);
+                string label = FormatTimeTickLabel(tickLocal, axisSpanTicks, stepTicks);
                 string anchor =
                     x <= plotLeft + 1.0 ? "start"
                     : x >= plotRight - 1.0 ? "end"
@@ -996,10 +1458,9 @@ internal static class SvgChartRenderer
 
             return axisMarkup.ToString();
         }
-        catch
+        finally
         {
             axisMarkup.Dispose();
-            throw;
         }
     }
 
@@ -1032,27 +1493,37 @@ internal static class SvgChartRenderer
         return false;
     }
 
-    private static DateTime AlignFirstTimeTick(DateTime startUtc, long stepTicks)
+    private static DateTimeOffset AlignFirstTimeTick(
+        DateTimeOffset startLocal,
+        long stepTicks,
+        TimeZoneInfo displayTimeZone
+    )
     {
+        DateTime localTime = startLocal.DateTime;
         if (stepTicks >= TimeSpan.TicksPerDay)
         {
-            DateTime nextDate = startUtc.TimeOfDay == TimeSpan.Zero ? startUtc.Date : startUtc.Date.AddDays(1);
-            return nextDate;
+            DateTime nextDate = localTime.TimeOfDay == TimeSpan.Zero ? localTime.Date : localTime.Date.AddDays(1);
+            return CreateLocalTime(nextDate, displayTimeZone);
         }
 
-        DateTime dayStart = startUtc.Date;
-        long ticksSinceDayStart = startUtc.Ticks - dayStart.Ticks;
+        DateTime dayStart = localTime.Date;
+        long ticksSinceDayStart = localTime.Ticks - dayStart.Ticks;
         long tickIndex = (ticksSinceDayStart + stepTicks - 1) / stepTicks;
-        return dayStart.AddTicks(tickIndex * stepTicks);
+        return CreateLocalTime(dayStart.AddTicks(tickIndex * stepTicks), displayTimeZone);
     }
 
-    private static int CountTimeTicks(DateTime firstTickUtc, DateTime endUtc, long stepTicks)
+    private static int CountTimeTicks(
+        DateTimeOffset firstTickLocal,
+        DateTimeOffset endLocal,
+        long stepTicks,
+        TimeZoneInfo displayTimeZone
+    )
     {
         int count = 0;
         for (
-            DateTime tickUtc = firstTickUtc;
-            tickUtc <= endUtc && count <= MaxTimeTickCount + 1;
-            tickUtc = tickUtc.AddTicks(stepTicks)
+            DateTimeOffset tickLocal = firstTickLocal;
+            tickLocal <= endLocal && count <= MaxTimeTickCount + 1;
+            tickLocal = AddLocalTicks(tickLocal, stepTicks, displayTimeZone)
         )
         {
             count++;
@@ -1061,7 +1532,30 @@ internal static class SvgChartRenderer
         return count;
     }
 
-    private static string FormatTimeTickLabel(DateTime utc, long axisSpanTicks, long stepTicks)
+    private static DateTimeOffset AddLocalTicks(DateTimeOffset local, long stepTicks, TimeZoneInfo displayTimeZone) =>
+        CreateLocalTime(local.DateTime.AddTicks(stepTicks), displayTimeZone);
+
+    private static DateTimeOffset ConvertUtcTicks(long utcTicks, TimeZoneInfo displayTimeZone) =>
+        TimeZoneInfo.ConvertTime(new DateTimeOffset(utcTicks, TimeSpan.Zero), displayTimeZone);
+
+    private static DateTimeOffset CreateLocalTime(DateTime localTime, TimeZoneInfo displayTimeZone)
+    {
+        localTime = DateTime.SpecifyKind(localTime, DateTimeKind.Unspecified);
+        for (int skippedMinutes = 0; displayTimeZone.IsInvalidTime(localTime) && skippedMinutes < 180; skippedMinutes++)
+        {
+            localTime = localTime.AddMinutes(1);
+        }
+
+        return new DateTimeOffset(localTime, displayTimeZone.GetUtcOffset(localTime));
+    }
+
+    private static string FormatTimeAxisLabel(TimeZoneInfo displayTimeZone, long referenceUtcTicks)
+    {
+        TimeSpan offset = ConvertUtcTicks(referenceUtcTicks, displayTimeZone).Offset;
+        return offset == TimeSpan.Zero ? "Time (UTC)" : $"Host time ({MeteoFormatter.FormatUtcOffset(offset)})";
+    }
+
+    private static string FormatTimeTickLabel(DateTimeOffset localTime, long axisSpanTicks, long stepTicks)
     {
         string format = (axisSpanTicks, stepTicks) switch
         {
@@ -1072,7 +1566,7 @@ internal static class SvgChartRenderer
             _ => "HH:mm",
         };
 
-        return utc.ToString(format, CultureInfo.InvariantCulture);
+        return localTime.ToString(format, CultureInfo.InvariantCulture);
     }
 
     private static void AppendInteger(ref ValueStringBuilder builder, int value, Span<char> buffer)

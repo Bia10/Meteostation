@@ -1,4 +1,4 @@
-namespace MeteoStation.Host.Queries;
+﻿namespace MeteoStation.Host.Queries;
 
 internal static class StationDetailTabs
 {
@@ -21,4 +21,6 @@ internal static class StationDetailTabs
         };
 
     public static bool RequiresRangeRows(string normalizedTab) => normalizedTab is Atmosphere or Air or Analytics;
+
+    public static bool SupportsReadingTriggeredRefresh(string normalizedTab) => normalizedTab is Details or Moisture;
 }

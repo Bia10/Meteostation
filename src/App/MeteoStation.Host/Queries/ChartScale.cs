@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using MeteoStation.Host.UiModels;
 
 namespace MeteoStation.Host.Queries;
@@ -34,13 +34,16 @@ internal static class ChartScale
 
     internal static string FormatQueryValue(double value) => value.ToString("G17", CultureInfo.InvariantCulture);
 
-    private static string NormalizeMode(string? scale) =>
-        scale?.Trim().ToLowerInvariant() switch
+    private static string NormalizeMode(string? scale)
+    {
+        ReadOnlySpan<char> value = scale.AsSpan().Trim();
+        if (value.Equals(Auto, StringComparison.OrdinalIgnoreCase))
         {
-            Auto => Auto,
-            Custom => Custom,
-            _ => Stable,
-        };
+            return Auto;
+        }
+
+        return value.Equals(Custom, StringComparison.OrdinalIgnoreCase) ? Custom : Stable;
+    }
 
     private static bool TryParseBounds(string? yMin, string? yMax, out double minimum, out double maximum)
     {

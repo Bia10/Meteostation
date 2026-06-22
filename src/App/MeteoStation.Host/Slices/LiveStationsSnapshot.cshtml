@@ -44,6 +44,12 @@
 else
 {
     var latestStation = Model.Stations[latestStationIndex];
+    var latestStationDisplayName = MeteoFormatter.FormatStationDisplayName(
+        latestStation.AdapterName,
+        latestStation.AdapterSerial,
+        latestStation.Location,
+        latestStation.StationId
+    );
     <section class="station-list-overview" aria-label="Station list summary">
         <article>
             <span>Stations</span>
@@ -53,7 +59,7 @@ else
         <article class="station-list-overview-primary">
             <span>Latest sample</span>
             <strong>@FormatAge(Model.GeneratedAtUtc, latestStation.ObservedAtUtc)</strong>
-            <small>@latestStation.StationId</small>
+            <small>@latestStationDisplayName</small>
         </article>
         <article class="station-list-overview-@AttentionTone(attentionStationCount)">
             <span>Attention</span>

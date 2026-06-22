@@ -33,7 +33,7 @@
     @await RenderBodyAsync()
 </main>
 <footer class="site-footer">
-    <small>Generated at @Model.GeneratedAtUtc.ToString("u", CultureInfo.InvariantCulture)</small>
+    <small>Generated at @MeteoFormatter.FormatHostDateTime(Model.GeneratedAtUtc)</small>
 </footer>
 </body>
 </html>

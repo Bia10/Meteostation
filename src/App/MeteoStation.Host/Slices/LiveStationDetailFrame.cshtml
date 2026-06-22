@@ -7,12 +7,14 @@
     var stationState = MeteoFormatter.Bme680StateLabel(station.LiveStatusClass, station.IsWarmup);
     var stationStateClass = MeteoFormatter.Bme680StateClass(station.LiveStatusClass, station.IsWarmup);
     var i2cAddress = MeteoFormatter.FormatI2cAddress(station.I2cAddress);
-    var rangeOptions = new (string Value, string Label)[]
-    {
-        ("1h", "1h"),
-        ("24h", "24h"),
-        ("7d", "7d"),
-    };
+    var stationDisplayName = MeteoFormatter.FormatStationDisplayName(
+        station.AdapterName,
+        station.AdapterSerial,
+        station.Location,
+        view.StationId
+    );
+    var adapterDisplayName = MeteoFormatter.FormatAdapterDisplayName(station.AdapterName, station.AdapterSerial);
+    var rangeOptions = StationDetailLinkBuilder.RangeOptions;
     var readingPreviewCount = Math.Min(view.Readings.Length, 6);
     double? gasBaselineOhms = station.Meterology.GasBaselineRatio is > 0.0
         ? station.GasResistanceOhms / station.Meterology.GasBaselineRatio.Value
@@ -35,16 +37,16 @@
         <header class="station-hero">
             <div class="station-identity">
                 <span class="station-status is-@stationStateClass">@stationState</span>
-                <h1>Station @view.StationId</h1>
+                <h1>@stationDisplayName</h1>
             </div>
             <dl class="station-meta">
                 <div>
                     <dt>Observed</dt>
-                    <dd>@station.ObservedAtUtc.ToString("u", CultureInfo.InvariantCulture)</dd>
+                    <dd>@MeteoFormatter.FormatHostDateTime(station.ObservedAtUtc)</dd>
                 </div>
                 <div>
                     <dt>Adapter</dt>
-                    <dd>@station.AdapterSerial</dd>
+                    <dd>@adapterDisplayName</dd>
                 </div>
                 <div>
                     <dt>I2C</dt>
@@ -360,7 +362,7 @@
                                         {
                                             var detectedEvent = view.DetectedEvents[eventIndex];
                                             <li>
-                                                <time>@detectedEvent.ObservedAtUtc.ToString("u", CultureInfo.InvariantCulture)</time>
+                                                <time>@MeteoFormatter.FormatHostDateTime(detectedEvent.ObservedAtUtc)</time>
                                                 <strong>@detectedEvent.Title</strong>
                                                 <span>@detectedEvent.Description</span>
                                             </li>
@@ -376,7 +378,7 @@
                                     {
                                         var reading = view.Readings[readingIndex];
                                         <article class="reading-sample">
-                                            <time>@reading.ObservedAtUtc.ToString("HH:mm:ss", CultureInfo.InvariantCulture)</time>
+                                            <time>@MeteoFormatter.FormatHostTime(reading.ObservedAtUtc)</time>
                                             <strong>@MeteoFormatter.Format(reading.TemperatureC, reading.Fields.Includes(ReadingFieldFlags.Temperature), "0.00") °C</strong>
                                             <span>@MeteoFormatter.Format(reading.HumidityPercent, reading.Fields.Includes(ReadingFieldFlags.Humidity), "0.00") % RH</span>
                                             <span>@MeteoFormatter.Format(reading.PressureHPa, reading.Fields.Includes(ReadingFieldFlags.Pressure), "0.00") hPa</span>
@@ -401,6 +403,7 @@
                                             view.TimeUnit,
                                             metric.Metric,
                                             view.ChartScale,
+                                            view.ChartTimeScale,
                                             view.ChartYMin,
                                             view.ChartYMax
                                         );
@@ -412,7 +415,7 @@
                                     {
                                         var range = rangeOptions[rangeIndex];
                                         var chipClass = view.Range == range.Value ? "station-chip is-active" : "station-chip";
-                                        var href = ChartHref(stationPath, range.Value, null, null, view.ChartMetric, view.ChartScale, view.ChartYMin, view.ChartYMax);
+                                        var href = ChartHref(stationPath, range.Value, null, null, view.ChartMetric, view.ChartScale, view.ChartTimeScale, view.ChartYMin, view.ChartYMax);
                                         <a class="@chipClass" href="@href">@range.Label</a>
                                     }
                                     @if (view.RangeQuery == "custom")
@@ -421,12 +424,21 @@
                                     }
                                 </div>
                                 <div class="chart-scale-controls">
+                                    <div class="chip-group" aria-label="Time axis scale">
+                                        @for (int timeScaleIndex = 0; timeScaleIndex < view.ChartTimeScales.Length; timeScaleIndex++)
+                                        {
+                                            var timeScale = view.ChartTimeScales[timeScaleIndex];
+                                            var chipClass = view.ChartTimeScale == timeScale.Scale ? "station-chip is-active" : "station-chip";
+                                            var href = ChartHref(stationPath, view.RangeQuery, view.TimeAmount, view.TimeUnit, view.ChartMetric, view.ChartScale, timeScale.Scale, view.ChartYMin, view.ChartYMax);
+                                            <a class="@chipClass" href="@href">@timeScale.Label</a>
+                                        }
+                                    </div>
                                     <div class="chip-group" aria-label="Chart scale">
                                         @for (int scaleIndex = 0; scaleIndex < view.ChartScales.Length; scaleIndex++)
                                         {
                                             var scale = view.ChartScales[scaleIndex];
                                             var chipClass = view.ChartScale == scale.Scale ? "station-chip is-active" : "station-chip";
-                                            var href = ChartHref(stationPath, view.RangeQuery, view.TimeAmount, view.TimeUnit, view.ChartMetric, scale.Scale, null, null);
+                                            var href = ChartHref(stationPath, view.RangeQuery, view.TimeAmount, view.TimeUnit, view.ChartMetric, scale.Scale, view.ChartTimeScale, null, null);
                                             <a class="@chipClass" href="@href">@scale.Label</a>
                                         }
                                         @if (view.ChartScale == "custom")
@@ -459,9 +471,17 @@
     private string? TabCurrent(string tab) => Model.Station.ActiveTab == tab ? "page" : null;
 
     private static string TabHref(string stationPath, StationDetailView view, string tab) =>
-        string.Create(
-            CultureInfo.InvariantCulture,
-            $"{stationPath}?range={Uri.EscapeDataString(view.RangeQuery)}{BuildTimeQuery(view.TimeAmount, view.TimeUnit)}&metric={Uri.EscapeDataString(view.ChartMetric)}&scale={Uri.EscapeDataString(view.ChartScale)}{BuildScaleBoundsQuery(view.ChartYMin, view.ChartYMax)}&tab={tab}"
+        StationDetailLinkBuilder.BuildTabPath(
+            stationPath,
+            view.RangeQuery,
+            view.TimeAmount,
+            view.TimeUnit,
+            view.ChartMetric,
+            view.ChartScale,
+            view.ChartTimeScale,
+            view.ChartYMin,
+            view.ChartYMax,
+            tab
         );
 
     private static string ChartHref(
@@ -471,30 +491,19 @@
         string? timeUnit,
         string metric,
         string scale,
+        string timeScale,
         double? yMin,
         double? yMax
-    ) =>
-        string.Create(
-            CultureInfo.InvariantCulture,
-            $"{stationPath}?range={Uri.EscapeDataString(range)}{BuildTimeQuery(timeAmount, timeUnit)}&metric={Uri.EscapeDataString(metric)}&scale={Uri.EscapeDataString(scale)}{BuildScaleBoundsQuery(yMin, yMax)}&tab=charts"
+    ) => 
+        StationDetailLinkBuilder.BuildChartPath(
+            stationPath,
+            range,
+            timeAmount,
+            timeUnit,
+            metric,
+            scale,
+            timeScale,
+            yMin,
+            yMax
         );
-
-    private static string BuildScaleBoundsQuery(double? yMin, double? yMax) =>
-        yMin is double minimum && yMax is double maximum
-            ? string.Create(
-                CultureInfo.InvariantCulture,
-                $"&yMin={Uri.EscapeDataString(FormatScaleQueryValue(minimum))}&yMax={Uri.EscapeDataString(FormatScaleQueryValue(maximum))}"
-            )
-            : string.Empty;
-
-    private static string FormatScaleQueryValue(double value) =>
-        value.ToString("G17", CultureInfo.InvariantCulture);
-
-    private static string BuildTimeQuery(string? timeAmount, string? timeUnit) =>
-        timeAmount is not null && timeUnit is not null
-            ? string.Create(
-                CultureInfo.InvariantCulture,
-                $"&timeAmount={Uri.EscapeDataString(timeAmount)}&timeUnit={Uri.EscapeDataString(timeUnit)}"
-            )
-            : string.Empty;
 }

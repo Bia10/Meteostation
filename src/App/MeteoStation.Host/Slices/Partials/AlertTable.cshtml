@@ -16,10 +16,12 @@ else
     for (int i = 0; i < Model.Length; i++)
     {
         var alert = Model[i];
-        <tr class="alert-row alert-@alert.Severity.ToString().ToLowerInvariant()">
-            <th class="cell-time" scope="row"><time>@alert.ObservedAtUtc.ToString("u", CultureInfo.InvariantCulture)</time></th>
-            <td><a href="/stations/@Uri.EscapeDataString(alert.StationId)">@alert.StationId</a></td>
-            <td class="cell-status"><span class="severity-badge severity-@alert.Severity.ToString().ToLowerInvariant()">@alert.Severity</span></td>
+        var severityClass = MeteoFormatter.CssForAlertSeverity(alert.Severity);
+        var severityLabel = MeteoFormatter.LabelForAlertSeverity(alert.Severity);
+        <tr class="alert-row alert-@severityClass">
+            <th class="cell-time" scope="row"><time>@MeteoFormatter.FormatHostDateTime(alert.ObservedAtUtc)</time></th>
+            <td><a href="/stations/@Uri.EscapeDataString(alert.StationId)">@alert.DisplayName</a></td>
+            <td class="cell-status"><span class="severity-badge severity-@severityClass">@severityLabel</span></td>
             <td>@alert.RuleName</td>
             <td>@alert.Message</td>
         </tr>

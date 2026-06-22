@@ -8,6 +8,7 @@
         <th scope="col">Adapter Name</th>
         <th scope="col">Serial</th>
         <th scope="col">Connected</th>
+        <th scope="col">Hardware</th>
         <th scope="col">Reconnect</th>
         <th scope="col">I²C Bus</th>
         <th scope="col">Configured Sensors</th>
@@ -18,7 +19,7 @@
 @if (Model.Length == 0)
 {
     <tr>
-        <td colspan="7">No adapters are configured.</td>
+        <td colspan="8">No adapters are configured.</td>
     </tr>
 }
 else
@@ -30,9 +31,23 @@ else
             ? I2cModeLabel(configuredFrequencyKHz)
             : "Default";
             <tr>
-                <th scope="row">@adapter.Name</th>
+                <th scope="row">@MeteoFormatter.FormatAdapterDisplayName(adapter.Name, adapter.Serial)</th>
                 <td>@adapter.Serial</td>
                 <td class="cell-status"><span class="sensor-state @(adapter.IsConnected ? "is-reporting" : "is-offline")">@(adapter.IsConnected ? "Connected" : "Offline")</span></td>
+                <td class="cell-status">
+                    @if (adapter.HardwareState == "unknown")
+                    {
+                        <span class="muted-value">Unknown</span>
+                    }
+                    else
+                    {
+                        <span class="sensor-state @HardwareStateClass(adapter.HardwareState)">@adapter.HardwareLabel</span>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(adapter.HardwareMessage))
+                    {
+                        <small class="muted-value">@adapter.HardwareMessage</small>
+                    }
+                </td>
                 <td class="cell-status">
                     @if (adapter.ReconnectState == "idle")
                     {
@@ -74,6 +89,15 @@ else
             "pending" => "is-warmup",
             "succeeded" => "is-reporting",
             "failed" => "is-offline",
+            _ => "is-stale",
+        };
+
+    private static string HardwareStateClass(string state) =>
+        state switch
+        {
+            "available" => "is-reporting",
+            "sensor-unavailable" => "is-offline",
+            "probe-failed" => "is-stale",
             _ => "is-stale",
         };
 

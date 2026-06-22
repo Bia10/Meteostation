@@ -1,4 +1,4 @@
-using MeteoStation.Meterology;
+﻿using MeteoStation.Meterology;
 
 namespace MeteoStation.Host.UiModels;
 

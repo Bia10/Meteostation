@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 
 namespace MeteoStation.Host.Queries;
 
@@ -20,7 +20,7 @@ internal static class ChartTimeRange
     public static ChartTimeRangeSelection Normalize(string? range, string? timeAmount, string? timeUnit)
     {
         if (
-            string.Equals(range?.Trim(), Custom, StringComparison.OrdinalIgnoreCase)
+            range.AsSpan().Trim().Equals(Custom, StringComparison.OrdinalIgnoreCase)
             && TryParseCustom(timeAmount, timeUnit, out var custom)
         )
         {
@@ -32,7 +32,8 @@ internal static class ChartTimeRange
     }
 
     public static int GetChartQueryLimit(ChartTimeRangeSelection selection) =>
-        selection.Span <= TimeSpan.FromHours(1) ? 3_600
+        selection.Span <= TimeSpan.FromMinutes(5) ? 600
+        : selection.Span <= TimeSpan.FromHours(1) ? 3_600
         : selection.Span <= TimeSpan.FromHours(24) ? 7_200
         : 12_000;
 
@@ -70,14 +71,36 @@ internal static class ChartTimeRange
         return true;
     }
 
-    private static string? NormalizeUnit(string? unit) =>
-        unit?.Trim().ToLowerInvariant() switch
+    private static string? NormalizeUnit(string? unit)
+    {
+        ReadOnlySpan<char> value = unit.AsSpan().Trim();
+        if (
+            value.Equals("m", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("min", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("minute", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("minutes", StringComparison.OrdinalIgnoreCase)
+        )
         {
-            "m" or "min" or "minute" or "minutes" => "m",
-            "h" or "hr" or "hour" or "hours" => "h",
-            "d" or "day" or "days" => "d",
-            _ => null,
-        };
+            return "m";
+        }
+
+        if (
+            value.Equals("h", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("hr", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("hour", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("hours", StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            return "h";
+        }
+
+        return
+            value.Equals("d", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("day", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("days", StringComparison.OrdinalIgnoreCase)
+            ? "d"
+            : null;
+    }
 
     private static string FormatDisplayLabel(string unit, double canonicalAmount, double minutes) =>
         unit switch

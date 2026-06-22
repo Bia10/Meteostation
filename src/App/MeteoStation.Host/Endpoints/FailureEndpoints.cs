@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using MeteoStation.Abstractions.Status;
 using MeteoStation.Abstractions.Storage;
 using MeteoStation.Configuration;
@@ -28,6 +28,7 @@ public static class FailureEndpoints
                 int? page,
                 IMeteoStationSettings settings,
                 IFailureStore failureStore,
+                IReadingStore readings,
                 HttpContext context,
                 CancellationToken ct
             ) =>
@@ -53,6 +54,9 @@ public static class FailureEndpoints
                     ReadingRange.GetChartQueryLimit(normalizedRange),
                     ct
                 );
+                IReadOnlyDictionary<string, StationDisplayNames> stationDisplayNames = StationDisplayLookup.Create(
+                    await readings.GetLatestForAllStationsAsync(ct)
+                );
                 int totalCount = CountMatchingRows(
                     failures,
                     normalizedState,
@@ -66,6 +70,7 @@ public static class FailureEndpoints
                 int skip = (normalizedPage - 1) * normalizedCount;
                 FailureEventView[] views = BuildPageViews(
                     failures,
+                    stationDisplayNames,
                     normalizedState,
                     normalizedCategory,
                     normalizedMessage,
@@ -119,7 +124,7 @@ public static class FailureEndpoints
             && Enum.TryParse(state, ignoreCase: true, out SensorState parsedState)
         )
         {
-            label = parsedState.ToString();
+            label = MeteoFormatter.LabelForSensorState(parsedState);
             return parsedState;
         }
 
@@ -151,6 +156,7 @@ public static class FailureEndpoints
 
     private static FailureEventView[] BuildPageViews(
         FailureEvent[] failures,
+        IReadOnlyDictionary<string, StationDisplayNames> stationDisplayNames,
         SensorState? state,
         string? category,
         string? message,
@@ -172,7 +178,16 @@ public static class FailureEndpoints
 
             if (matchIndex >= skip)
             {
-                views.Add(ToView(in failures[failureIndex]));
+                views.Add(
+                    ToView(
+                        in failures[failureIndex],
+                        StationDisplayLookup.Resolve(
+                            stationDisplayNames,
+                            failures[failureIndex].StationId,
+                            failures[failureIndex].AdapterSerial
+                        )
+                    )
+                );
             }
 
             matchIndex++;
@@ -196,17 +211,19 @@ public static class FailureEndpoints
     private static bool MatchesText(string value, string? filter) =>
         filter is null || value.Contains(filter, StringComparison.OrdinalIgnoreCase);
 
-    private static FailureEventView ToView(in FailureEvent failure)
+    private static FailureEventView ToView(in FailureEvent failure, StationDisplayNames displayNames)
     {
-        string state = failure.State.ToString();
+        string state = MeteoFormatter.LabelForSensorState(failure.State);
         return new FailureEventView(
             failure.Id,
             failure.ObservedAtUtc,
             failure.StationId,
+            displayNames.StationName,
             failure.AdapterSerial,
+            string.IsNullOrWhiteSpace(displayNames.AdapterName) ? failure.AdapterSerial : displayNames.AdapterName,
             MeteoFormatter.FormatI2cAddress(failure.I2cAddress),
             state,
-            state.ToLowerInvariant(),
+            MeteoFormatter.CssForSensorState(failure.State),
             failure.Category,
             failure.Message,
             failure.ConsecutiveFailures,

@@ -1,4 +1,4 @@
-using System.Buffers;
+﻿using System.Buffers;
 using MeteoStation.Abstractions.Telemetry;
 using MeteoStation.Host.UiModels;
 using MeteoStation.Meterology;

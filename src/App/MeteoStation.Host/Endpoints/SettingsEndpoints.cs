@@ -1,5 +1,5 @@
-using System.Globalization;
-using MeteoStation.Acquisition;
+﻿using System.Globalization;
+using MeteoStation.Abstractions.Acquisition;
 using MeteoStation.Configuration;
 using MeteoStation.Host.Slices;
 using MeteoStation.Host.UiModels;
@@ -39,7 +39,7 @@ public static class SettingsEndpoints
             async (
                 MeteoStationOptions startupOptions,
                 IMeteoStationSettings settings,
-                AdapterFleetService fleet,
+                IAdapterFleetCoordinator fleet,
                 HttpContext context,
                 CancellationToken ct
             ) =>
@@ -116,6 +116,7 @@ public static class SettingsEndpoints
                 DefaultPeriodMs = ReadInt(form, "defaultPeriodMs", 250, 600_000, "Default period", errors),
                 DefaultI2cFrequencyKHz = ReadI2cRate(form, "defaultI2cFrequencyKHz", "Default I2C bus mode", errors),
                 WarmupSeconds = ReadInt(form, "warmupSeconds", 0, 3_600, "Warmup seconds", errors),
+                AutoDiscoverHardware = previous.Acquisition.AutoDiscoverHardware,
                 MaxConcurrentAdapters = ReadInt(
                     form,
                     "maxConcurrentAdapters",

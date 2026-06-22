@@ -1,4 +1,4 @@
-namespace MeteoStation.Host.UiModels;
+﻿namespace MeteoStation.Host.UiModels;
 
 public sealed record FailureListView(
     DateTimeOffset GeneratedAtUtc,
@@ -27,7 +27,9 @@ public readonly record struct FailureEventView(
     long Id,
     DateTimeOffset ObservedAtUtc,
     string StationId,
+    string DisplayName,
     string AdapterSerial,
+    string AdapterDisplayName,
     string I2cAddress,
     string State,
     string StateClass,

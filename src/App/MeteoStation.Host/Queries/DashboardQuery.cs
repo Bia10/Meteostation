@@ -1,8 +1,8 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Runtime.InteropServices;
+using MeteoStation.Abstractions.Acquisition;
 using MeteoStation.Abstractions.Status;
 using MeteoStation.Abstractions.Storage;
-using MeteoStation.Acquisition;
 using MeteoStation.Configuration;
 using MeteoStation.Host;
 using MeteoStation.Host.UiModels;
@@ -15,21 +15,33 @@ public static class DashboardQuery
         MeteoStationOptions options,
         IReadingStore readings,
         IStatusStore statuses,
-        AdapterFleetService fleet,
+        IAdapterFleetCoordinator fleet,
         CancellationToken cancellationToken
     )
     {
         var latest = await readings.GetLatestForAllStationsAsync(cancellationToken);
         var sensorStatuses = await statuses.GetAllAsync(cancellationToken);
         var generatedAtUtc = DateTimeOffset.UtcNow;
+        var configuredStationIds = GetConfiguredStationIds(options);
 
-        var stationViews = new StationLatestView[latest.Length];
-        var stationIndexesById = new Dictionary<string, int>(latest.Length, StringComparer.OrdinalIgnoreCase);
+        List<StationLatestView> stationViewList = new(Math.Min(latest.Length, configuredStationIds.Count));
+        var stationIndexesById = new Dictionary<string, int>(
+            Math.Min(latest.Length, configuredStationIds.Count),
+            StringComparer.OrdinalIgnoreCase
+        );
         for (int i = 0; i < latest.Length; i++)
         {
-            stationViews[i] = ViewMapping.ToView(in latest[i]);
-            stationIndexesById[stationViews[i].StationId] = i;
+            var stationView = ViewMapping.ToView(in latest[i]);
+            if (!configuredStationIds.Contains(stationView.StationId))
+            {
+                continue;
+            }
+
+            stationIndexesById[stationView.StationId] = stationViewList.Count;
+            stationViewList.Add(stationView);
         }
+
+        var stationViews = stationViewList.ToArray();
 
         var statusesById = new Dictionary<string, SensorStatus>(
             sensorStatuses.Length,
@@ -48,6 +60,7 @@ public static class DashboardQuery
         {
             var adapter = options.Adapters[adapterIndex];
             bool isWorkerActive = fleet.IsAdapterActive(adapter.Serial);
+            var hardwareStatus = fleet.GetAdapterHardwareStatus(adapter.Serial);
             var runtimeStatus = fleet.GetAdapterRuntimeStatus(adapter.Serial);
             var reconnectStatus = fleet.GetAdapterReconnectStatus(adapter.Serial);
             bool hasReportingSensor = false;
@@ -115,11 +128,12 @@ public static class DashboardQuery
                 );
             }
 
-            bool isConnected = isWorkerActive || hasReportingSensor;
+            bool isConnected = isWorkerActive || hasReportingSensor || hardwareStatus.IsPresent;
             if (isConnected)
             {
                 activeAdapters++;
             }
+            var adapterHardware = ResolveHardwareStatus(hardwareStatus, isWorkerActive, adapter.Sensors.Length);
             var adapterReconnect = ResolveReconnectStatus(reconnectStatus, sensorViews, isWorkerActive, generatedAtUtc);
 
             adapterViews[adapterIndex] = new DashboardAdapterView(
@@ -127,6 +141,9 @@ public static class DashboardQuery
                 adapter.Serial,
                 "FT232H",
                 isConnected,
+                adapterHardware.State,
+                adapterHardware.Label,
+                adapterHardware.Message,
                 adapterReconnect.State,
                 adapterReconnect.Label,
                 adapterReconnect.RequestedAtUtc,
@@ -150,6 +167,56 @@ public static class DashboardQuery
             adapterViews,
             stationViews
         );
+    }
+
+    private static HashSet<string> GetConfiguredStationIds(MeteoStationOptions options)
+    {
+        HashSet<string> stationIds = new(StringComparer.OrdinalIgnoreCase);
+        for (int adapterIndex = 0; adapterIndex < options.Adapters.Length; adapterIndex++)
+        {
+            var sensors = options.Adapters[adapterIndex].Sensors;
+            for (int sensorIndex = 0; sensorIndex < sensors.Length; sensorIndex++)
+            {
+                if (!string.IsNullOrWhiteSpace(sensors[sensorIndex].StationId))
+                {
+                    stationIds.Add(sensors[sensorIndex].StationId);
+                }
+            }
+        }
+
+        return stationIds;
+    }
+
+    private static (string State, string Label, string? Message) ResolveHardwareStatus(
+        AdapterHardwareStatus status,
+        bool isWorkerActive,
+        int configuredSensorCount
+    )
+    {
+        if (status.State == "sensor-unavailable")
+        {
+            return (
+                "sensor-unavailable",
+                "BME680 unavailable",
+                status.Message ?? "Adapter is connected, but no BME680 responded on 0x76 or 0x77."
+            );
+        }
+
+        if (status.State == "probe-failed")
+        {
+            return (
+                "probe-failed",
+                "Probe failed",
+                status.Message ?? "Adapter was detected, but the hardware probe did not complete."
+            );
+        }
+
+        if (status.IsPresent || isWorkerActive)
+        {
+            return ("available", configuredSensorCount == 0 ? "Adapter detected" : "BME680 detected", null);
+        }
+
+        return ("unknown", "Unknown", null);
     }
 
     private static TimeSpan GetFreshnessWindow(MeteoStationOptions options, AdapterOptions adapter)
@@ -237,7 +304,7 @@ public static class DashboardQuery
         }
 
         bool hasReportingSensor = HasReconnectSuccess(sensors, status.RequestedAtUtc);
-        if (status.State is "pending" or "succeeded" && hasReportingSensor)
+        if (status.State != "idle" && hasReportingSensor)
         {
             return (
                 "succeeded",
@@ -248,10 +315,7 @@ public static class DashboardQuery
             );
         }
 
-        if (
-            status.State is "pending" or "succeeded"
-            && TryGetReconnectProblem(sensors, status.RequestedAtUtc, out var problem)
-        )
+        if (status.State != "idle" && TryGetReconnectProblem(sensors, status.RequestedAtUtc, out var problem))
         {
             return (
                 "failed",

@@ -1,4 +1,4 @@
-using MeteoStation.Abstractions.Rules;
+﻿using MeteoStation.Abstractions.Rules;
 using MeteoStation.Abstractions.Telemetry;
 using MeteoStation.Host.UiModels;
 using MeteoStation.Meterology;
@@ -13,6 +13,7 @@ public static class ViewMapping
             reading.Endpoint.Location,
             reading.Endpoint.ElevationM,
             reading.Endpoint.AdapterSerial,
+            reading.Endpoint.AdapterName,
             reading.Endpoint.I2cAddress,
             reading.ObservedAtUtc,
             reading.TemperatureC,
@@ -35,5 +36,8 @@ public static class ViewMapping
         );
 
     public static AlertView ToView(in AlertEvent alert) =>
-        new(alert.Id, alert.StationId, alert.ObservedAtUtc, alert.Severity, alert.RuleName, alert.Message);
+        ToView(in alert, StationDisplayLookup.Resolve(alert.StationId).StationName);
+
+    public static AlertView ToView(in AlertEvent alert, string displayName) =>
+        new(alert.Id, alert.StationId, displayName, alert.ObservedAtUtc, alert.Severity, alert.RuleName, alert.Message);
 }

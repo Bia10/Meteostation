@@ -1,4 +1,4 @@
-namespace MeteoStation.Host.UiModels;
+﻿namespace MeteoStation.Host.UiModels;
 
 public sealed record StatusView(
     DateTimeOffset GeneratedAtUtc,

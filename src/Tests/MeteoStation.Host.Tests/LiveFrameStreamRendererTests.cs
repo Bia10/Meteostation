@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Threading.Channels;
 using MeteoStation.Abstractions.Hardware;
 using MeteoStation.Abstractions.Telemetry;
@@ -37,13 +37,14 @@ public class LiveFrameStreamRendererTests
                     """<div id="snapshot-body">Snapshot content</div>""",
                     snapshotCancellationToken
                 );
-                requestAbort.CancelAfter(TimeSpan.FromMilliseconds(25));
+                requestAbort.CancelAfter(TimeSpan.FromMilliseconds(250));
             },
             renderOnReadingEvents: false
         );
 
         string html = Encoding.UTF8.GetString(responseBody.ToArray());
         await Assert.That(html).DoesNotContain("http-equiv=\"refresh\"");
+        await Assert.That(html).DoesNotContain("<script>");
         await Assert.That(html).Contains(""".live-snapshot-stream > .live-stream-item { display: block; }""");
         await Assert.That(html).Contains("""@supports selector(.live-stream-item:has(~ .live-stream-item))""");
         await Assert.That(html).Contains(""".live-snapshot-stream > .live-stream-item:has(~ .live-stream-item)""");
@@ -168,7 +169,7 @@ public class LiveFrameStreamRendererTests
                     """<div class="snapshot-body">Snapshot content</div>""",
                     snapshotCancellationToken
                 );
-                requestAbort.CancelAfter(TimeSpan.FromMilliseconds(25));
+                requestAbort.CancelAfter(TimeSpan.FromMilliseconds(250));
             },
             renderOnReadingEvents: false
         );
@@ -187,6 +188,51 @@ public class LiveFrameStreamRendererTests
     {
         await Assert.That(LiveFrameStreamRenderer.CalculateDomRefreshSnapshotCount(1)).IsEqualTo(180);
         await Assert.That(LiveFrameStreamRenderer.CalculateDomRefreshSnapshotCount(4L * 1024L * 1024L)).IsEqualTo(24);
+    }
+
+    [Test]
+    public async Task ShouldRequestDomRefresh_ShouldUseBudgetAsHardCap_AndAgeAsFallback()
+    {
+        await Assert
+            .That(
+                LiveFrameStreamRenderer.ShouldRequestDomRefresh(
+                    4L * 1024L * 1024L,
+                    4L * 1024L * 1024L,
+                    TimeSpan.FromMinutes(2),
+                    TimeSpan.FromMinutes(3)
+                )
+            )
+            .IsTrue();
+        await Assert
+            .That(
+                LiveFrameStreamRenderer.ShouldRequestDomRefresh(
+                    2L * 1024L * 1024L,
+                    4L * 1024L * 1024L,
+                    TimeSpan.FromMinutes(2),
+                    TimeSpan.FromMinutes(3)
+                )
+            )
+            .IsFalse();
+        await Assert
+            .That(
+                LiveFrameStreamRenderer.ShouldRequestDomRefresh(
+                    2L * 1024L * 1024L,
+                    4L * 1024L * 1024L,
+                    TimeSpan.FromMinutes(3),
+                    TimeSpan.FromMinutes(3)
+                )
+            )
+            .IsTrue();
+        await Assert
+            .That(
+                LiveFrameStreamRenderer.ShouldRequestDomRefresh(
+                    4L * 1024L * 1024L,
+                    4L * 1024L * 1024L,
+                    TimeSpan.FromMinutes(2),
+                    TimeSpan.FromMinutes(3)
+                )
+            )
+            .IsTrue();
     }
 
     [Test]

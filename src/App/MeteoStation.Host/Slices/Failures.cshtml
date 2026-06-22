@@ -15,7 +15,7 @@
         <label for="failures-range">Range</label>
         <select id="failures-range" name="range">
             <option value="1h" selected="@(Model.Range == "1h")">1 hour</option>
-            <option value="24h" selected="@(Model.Range == "24h")">24 hours</option>
+            <option value="1d" selected="@(Model.Range == "1d")">1 day</option>
             <option value="7d" selected="@(Model.Range == "7d")">7 days</option>
         </select>
     </div>
@@ -132,15 +132,15 @@ else
                     var failure = Model.Failures[failureIndex];
                     <tr>
                         <td>@failure.Id.ToString(CultureInfo.InvariantCulture)</td>
-                        <td>@failure.ObservedAtUtc.ToString("u", CultureInfo.InvariantCulture)</td>
-                        <th scope="row"><a href="/stations/@Uri.EscapeDataString(failure.StationId)">@failure.StationId</a></th>
+                        <td>@MeteoFormatter.FormatHostDateTime(failure.ObservedAtUtc)</td>
+                        <th scope="row"><a href="/stations/@Uri.EscapeDataString(failure.StationId)">@failure.DisplayName</a></th>
                         <td><span class="sensor-state is-@failure.StateClass">@failure.State</span></td>
                         <td>@failure.Category</td>
                         <td class="failure-message-cell">@failure.Message</td>
-                        <td>@failure.AdapterSerial</td>
+                        <td>@failure.AdapterDisplayName</td>
                         <td>@failure.I2cAddress</td>
                         <td>@failure.ConsecutiveFailures.ToString(CultureInfo.InvariantCulture)</td>
-                        <td>@(failure.LastSuccessUtc?.ToString("u", CultureInfo.InvariantCulture) ?? "never")</td>
+                        <td>@MeteoFormatter.FormatHostDateTime(failure.LastSuccessUtc, "never")</td>
                     </tr>
                 }
             </tbody>

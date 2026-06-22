@@ -16,10 +16,11 @@ else
     for (int i = 0; i < Model.Length; i++)
     {
         var r = Model[i];
-        var qualityClass = string.Create(CultureInfo.InvariantCulture, $"quality-{r.Quality.ToString().ToLowerInvariant()}");
+        var qualityClass = MeteoFormatter.CssForQuality(r.Quality);
+        var displayName = MeteoFormatter.FormatStationDisplayName(r.AdapterName, r.AdapterSerial, r.Location, r.StationId);
         <tr>
-            <th class="cell-time" scope="row"><time>@r.ObservedAtUtc.ToString("u", CultureInfo.InvariantCulture)</time></th>
-            <td><a href="/stations/@Uri.EscapeDataString(r.StationId)">@r.StationId</a></td>
+            <th class="cell-time" scope="row"><time>@MeteoFormatter.FormatHostDateTime(r.ObservedAtUtc)</time></th>
+            <td><a href="/stations/@Uri.EscapeDataString(r.StationId)">@displayName</a></td>
             <td class="cell-numeric">@MeteoFormatter.Format(r.TemperatureC, r.Fields.Includes(ReadingFieldFlags.Temperature), "0.00") °C</td>
             <td class="cell-numeric">@MeteoFormatter.Format(r.HumidityPercent, r.Fields.Includes(ReadingFieldFlags.Humidity), "0.00") %</td>
             <td class="cell-numeric">@MeteoFormatter.Format(r.PressureHPa, r.Fields.Includes(ReadingFieldFlags.Pressure), "0.00") hPa</td>

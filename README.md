@@ -223,13 +223,16 @@ For permanent service installation on systemd-compatible Linux systems (e.g. Ras
    sudo cp -r publish/linux-arm64/* /opt/meteostation/
    ```
 
-3. **Configure a system user**:
+3. **Configure a system user and stable data directory**:
    ```shell
    # Create a system user with no login shell
    sudo useradd -r -s /bin/false meteostation
-   
+
+   # Create a persistent data root for the SQLite database, fallback JSONL, and logs
+   sudo mkdir -p /var/lib/meteostation
+
    # Change folder ownership
-   sudo chown -R meteostation:meteostation /opt/meteostation
+   sudo chown -R meteostation:meteostation /opt/meteostation /var/lib/meteostation
    ```
 
 4. **Install and enable the service**:
@@ -241,6 +244,8 @@ For permanent service installation on systemd-compatible Linux systems (e.g. Ras
    sudo systemctl daemon-reload
    sudo systemctl enable --now meteostation.service
    ```
+
+   The bundled service uses `/opt/meteostation` for the published binaries and passes `--dataRoot /var/lib/meteostation` so the SQLite database, fallback JSONL, and rolling logs survive binary upgrades. If you launch the binary manually, you can pin the data location the same way with `--dataRoot /path/to/runtime-data`.
 
 5. **Monitor logs & status**:
    ```shell

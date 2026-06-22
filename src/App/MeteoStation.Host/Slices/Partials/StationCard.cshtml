@@ -3,13 +3,20 @@
 @{
     var displayStatus = MeteoFormatter.Bme680StateLabel(Model.LiveStatusClass, Model.IsWarmup);
     var displayStatusClass = MeteoFormatter.Bme680StateClass(Model.LiveStatusClass, Model.IsWarmup);
+    var stationDisplayName = MeteoFormatter.FormatStationDisplayName(
+        Model.AdapterName,
+        Model.AdapterSerial,
+        Model.Location,
+        Model.StationId
+    );
+    var adapterDisplayName = MeteoFormatter.FormatAdapterDisplayName(Model.AdapterName, Model.AdapterSerial);
 }
 
 <article class="station-card @MeteoFormatter.CssForStationStatus(Model.LiveStatusClass, Model.Quality)">
     <header class="station-card-header">
         <div>
             <span class="station-status is-@displayStatusClass">@displayStatus</span>
-            <h2>@Model.StationId</h2>
+            <h2>@stationDisplayName</h2>
         </div>
         <a class="station-card-action" href="/stations/@Uri.EscapeDataString(Model.StationId)">Details</a>
     </header>
@@ -36,11 +43,11 @@
     <footer class="station-card-footer">
         <div>
             <span>Observed</span>
-            <time>@Model.ObservedAtUtc.ToString("HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)</time>
+            <time>@MeteoFormatter.FormatHostTime(Model.ObservedAtUtc)</time>
         </div>
         <div>
             <span>Adapter</span>
-            <strong>@Model.AdapterSerial</strong>
+            <strong>@adapterDisplayName</strong>
         </div>
     </footer>
 </article>

@@ -5,22 +5,29 @@
     var stationState = MeteoFormatter.Bme680StateLabel(station.LiveStatusClass, station.IsWarmup);
     var stationStateClass = MeteoFormatter.Bme680StateClass(station.LiveStatusClass, station.IsWarmup);
     var i2cAddress = MeteoFormatter.FormatI2cAddress(station.I2cAddress);
+    var stationDisplayName = MeteoFormatter.FormatStationDisplayName(
+        station.AdapterName,
+        station.AdapterSerial,
+        station.Location,
+        Model.StationId
+    );
+    var adapterDisplayName = MeteoFormatter.FormatAdapterDisplayName(station.AdapterName, station.AdapterSerial);
 }
 
 <section class="station-live-summary live-summary-card @MeteoFormatter.CssForQuality(station.Quality)" aria-label="Live station summary">
         <header class="station-hero">
             <div class="station-identity">
                 <span class="station-status is-@stationStateClass">@stationState</span>
-                <h1>Station @Model.StationId</h1>
+                <h1>@stationDisplayName</h1>
             </div>
             <dl class="station-meta">
                 <div>
                     <dt>Observed</dt>
-                    <dd>@station.ObservedAtUtc.ToString("u", CultureInfo.InvariantCulture)</dd>
+                    <dd>@MeteoFormatter.FormatHostDateTime(station.ObservedAtUtc)</dd>
                 </div>
                 <div>
                     <dt>Adapter</dt>
-                    <dd>@station.AdapterSerial</dd>
+                    <dd>@adapterDisplayName</dd>
                 </div>
                 <div>
                     <dt>I2C</dt>

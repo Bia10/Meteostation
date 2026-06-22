@@ -1,3 +1,4 @@
+﻿using MeteoStation.Abstractions.Acquisition;
 using MeteoStation.Abstractions.Storage;
 using MeteoStation.Acquisition;
 using MeteoStation.Configuration;
@@ -12,27 +13,36 @@ public static class ExportEndpoints
     {
         endpoints.MapGet(
             "/api/diagnostics/adapters",
-            (MeteoStationOptions options, AdapterFleetService fleet) =>
+            async (
+                MeteoStationOptions options,
+                IMeteoStationSettings settings,
+                IReadingStore readings,
+                IStatusStore statuses,
+                AdapterFleetService fleet,
+                CancellationToken ct
+            ) =>
             {
-                var statusViews = new AdapterStatusView[options.Adapters.Length];
-                for (int i = 0; i < options.Adapters.Length; i++)
+                await settings.InitializeAsync(ct);
+                var effectiveOptions = fleet.GetEffectiveOptions(settings.Current.ApplyTo(options));
+                var topology = await DashboardQuery.LoadAsync(effectiveOptions, readings, statuses, fleet, ct);
+                var statusViews = new AdapterStatusView[topology.Adapters.Length];
+                for (int i = 0; i < topology.Adapters.Length; i++)
                 {
-                    var adapter = options.Adapters[i];
-                    bool isConnected = fleet.IsAdapterActive(adapter.Serial);
-                    var reconnectStatus = fleet.GetAdapterReconnectStatus(adapter.Serial);
-                    var runtimeStatus = fleet.GetAdapterRuntimeStatus(adapter.Serial);
                     statusViews[i] = new AdapterStatusView(
-                        adapter.Name,
-                        adapter.Serial,
-                        isConnected,
-                        adapter.Sensors.Length,
-                        adapter.I2cFrequencyKHz,
-                        runtimeStatus.ActiveI2cFrequencyKHz,
-                        reconnectStatus.State,
-                        ReconnectLabel(reconnectStatus.State),
-                        reconnectStatus.RequestedAtUtc,
-                        reconnectStatus.CompletedAtUtc,
-                        reconnectStatus.Message
+                        topology.Adapters[i].Name,
+                        topology.Adapters[i].Serial,
+                        topology.Adapters[i].IsConnected,
+                        topology.Adapters[i].HardwareState,
+                        topology.Adapters[i].HardwareLabel,
+                        topology.Adapters[i].HardwareMessage,
+                        topology.Adapters[i].Sensors.Length,
+                        topology.Adapters[i].I2cFrequencyKHz,
+                        topology.Adapters[i].ActiveI2cFrequencyKHz,
+                        topology.Adapters[i].ReconnectState,
+                        topology.Adapters[i].ReconnectLabel,
+                        topology.Adapters[i].ReconnectRequestedAtUtc,
+                        topology.Adapters[i].ReconnectCompletedAtUtc,
+                        topology.Adapters[i].ReconnectMessage
                     );
                 }
                 return Results.Ok(statusViews);
@@ -55,13 +65,19 @@ public static class ExportEndpoints
 
         endpoints.MapGet(
             "/api/diagnostics/alerts",
-            async (IAlertStore store, CancellationToken ct) =>
+            async (IAlertStore store, IReadingStore readings, CancellationToken ct) =>
             {
                 var alerts = await store.GetRecentAsync(100, ct);
+                IReadOnlyDictionary<string, StationDisplayNames> stationDisplayNames = StationDisplayLookup.Create(
+                    await readings.GetLatestForAllStationsAsync(ct)
+                );
                 var views = new AlertView[alerts.Length];
                 for (int i = 0; i < alerts.Length; i++)
                 {
-                    views[i] = ViewMapping.ToView(in alerts[i]);
+                    views[i] = ViewMapping.ToView(
+                        in alerts[i],
+                        StationDisplayLookup.Resolve(stationDisplayNames, alerts[i].StationId).StationName
+                    );
                 }
                 return Results.Ok(views);
             }
@@ -83,13 +99,4 @@ public static class ExportEndpoints
 
         return endpoints;
     }
-
-    private static string ReconnectLabel(string state) =>
-        state switch
-        {
-            "pending" => "reconnecting",
-            "succeeded" => "reconnected",
-            "failed" => "reconnect failed",
-            _ => string.Empty,
-        };
 }

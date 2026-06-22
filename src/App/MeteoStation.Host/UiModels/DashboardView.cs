@@ -1,4 +1,4 @@
-namespace MeteoStation.Host.UiModels;
+﻿namespace MeteoStation.Host.UiModels;
 
 public sealed record DashboardView(
     DateTimeOffset GeneratedAtUtc,
@@ -19,6 +19,9 @@ public readonly record struct DashboardAdapterView(
     string Serial,
     string ConnectorKind,
     bool IsConnected,
+    string HardwareState,
+    string HardwareLabel,
+    string? HardwareMessage,
     string ReconnectState,
     string ReconnectLabel,
     DateTimeOffset? ReconnectRequestedAtUtc,
@@ -46,6 +49,58 @@ public readonly record struct DashboardAdapterView(
             return reportingSensorCount;
         }
     }
+
+    public bool HasReportingSensor => ReportingSensorCount > 0;
+
+    public bool ShowHardwareAlert => HardwareState is "sensor-unavailable" or "probe-failed" && !HasReportingSensor;
+
+    public bool ShowHardwareMessage => ShowHardwareAlert && !string.IsNullOrWhiteSpace(HardwareMessage);
+
+    public bool ShowReconnectBadge => ReconnectState is "pending" or "failed";
+
+    public int WarmupSensorCount
+    {
+        get
+        {
+            int warmupSensorCount = 0;
+            for (int sensorIndex = 0; sensorIndex < Sensors.Length; sensorIndex++)
+            {
+                if (Sensors[sensorIndex].StatusClass == "warmup")
+                {
+                    warmupSensorCount++;
+                }
+            }
+
+            return warmupSensorCount;
+        }
+    }
+
+    public int AttentionItemCount
+    {
+        get
+        {
+            int attentionItemCount = ShowHardwareAlert ? 1 : 0;
+            bool hasSensorAttention = false;
+            for (int sensorIndex = 0; sensorIndex < Sensors.Length; sensorIndex++)
+            {
+                if (IsAttentionStatus(Sensors[sensorIndex].StatusClass))
+                {
+                    attentionItemCount++;
+                    hasSensorAttention = true;
+                }
+            }
+
+            if (!hasSensorAttention && !ShowHardwareAlert && ReconnectState == "failed")
+            {
+                attentionItemCount++;
+            }
+
+            return attentionItemCount;
+        }
+    }
+
+    private static bool IsAttentionStatus(string statusClass) =>
+        statusClass is "offline" or "missing" or "stale" or "degraded";
 }
 
 public readonly record struct DashboardSensorView(

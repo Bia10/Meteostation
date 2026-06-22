@@ -1,15 +1,17 @@
-namespace MeteoStation.Host.UiModels;
+﻿namespace MeteoStation.Host.UiModels;
 
 public sealed record StationDetailShellView(
     DateTimeOffset GeneratedAtUtc,
     bool TextGlowEnabled,
     string StationId,
+    string DisplayName,
     string Range,
     string RangeQuery,
     string? TimeAmount,
     string? TimeUnit,
     string ChartMetric,
     string ChartScale,
+    string ChartTimeScale,
     double? ChartYMin,
     double? ChartYMax,
     string ActiveTab
@@ -24,10 +26,12 @@ public sealed record StationDetailView(
     string? TimeUnit,
     string ChartMetric,
     string ChartScale,
+    string ChartTimeScale,
     double? ChartYMin,
     double? ChartYMax,
     StationChartMetricView[] ChartMetrics,
     StationChartScaleView[] ChartScales,
+    StationChartTimeScaleView[] ChartTimeScales,
     string ActiveTab,
     StationLatestView Latest,
     StationLatestView[] Readings,
@@ -42,3 +46,5 @@ public sealed record StationDetailView(
 public readonly record struct StationChartMetricView(string Metric, string Label);
 
 public readonly record struct StationChartScaleView(string Scale, string Label);
+
+public readonly record struct StationChartTimeScaleView(string Scale, string Label);

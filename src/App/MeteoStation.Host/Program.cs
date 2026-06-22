@@ -1,3 +1,4 @@
+﻿using System;
 using MeteoStation.Acquisition;
 using MeteoStation.Configuration;
 using MeteoStation.Hardware.Ft232h;
@@ -9,25 +10,32 @@ using MeteoStation.Pipeline;
 using MeteoStation.Rules;
 using MeteoStation.Storage.Jsonl;
 using MeteoStation.Storage.Sqlite;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ZLogger;
 
-using var bootstrapLoggerFactory = LoggerFactory.Create(logging =>
-{
-    logging.AddMeteoStationLogging();
-});
+string contentRootPath = MeteoStationPathResolver.ResolveContentRoot(AppContext.BaseDirectory, args);
+string dataRootPath = MeteoStationPathResolver.ResolveDataRoot(args);
+var pathContext = new MeteoStationPathContext(contentRootPath, dataRootPath);
+
+using ILoggerFactory bootstrapLoggerFactory = LoggerFactory.Create(logging =>
+    logging.AddMeteoStationLogging(pathContext)
+);
 var bootstrapLogger = bootstrapLoggerFactory.CreateLogger("Program");
 
 try
 {
     bootstrapLogger.ZLogInformation($"Starting MeteoStation host initialization...");
 
-    var builder = WebApplication.CreateSlimBuilder(args);
+    var builder = WebApplication.CreateSlimBuilder(
+        new WebApplicationOptions { Args = args, ContentRootPath = pathContext.ContentRootPath }
+    );
 
-    // Configure logging flow from start of app properly
     builder.Logging.ClearProviders();
-    builder.Logging.AddMeteoStationLogging();
+    builder.Logging.AddMeteoStationLogging(pathContext);
 
+    builder.Services.AddSingleton(pathContext);
     builder.Services.AddMeteoStationConfiguration(builder.Configuration);
     builder.Services.AddMeteoStationHardware();
     builder.Services.AddMeteoStationSensors();
@@ -39,12 +47,14 @@ try
     builder.Services.AddMeteoStationObservability();
     builder.Services.AddSingleton<LiveFrameStreamRenderer>();
 
-    builder.Services.ConfigureHttpJsonOptions(options =>
+    builder.Services.ConfigureHttpJsonOptions(static options =>
     {
         options.SerializerOptions.TypeInfoResolverChain.Insert(0, MeteoJsonContext.Default);
     });
 
     var app = builder.Build();
+
+    _ = app.Services.GetRequiredService<MeteoStationOptions>();
 
     var logger = app.Services.GetRequiredService<ILogger<Program>>();
     logger.ZLogInformation($"MeteoStation configuration built successfully.");
@@ -61,8 +71,8 @@ try
     app.MapExportEndpoints();
     app.MapChartEndpoints();
     app.MapLiveEndpoints();
-    app.MapHealthChecks("/health/live");
-    app.MapHealthChecks("/health/ready");
+    app.MapHealthChecks("/health/live", MeteoHealthCheckEndpoints.CreateLivenessOptions());
+    app.MapHealthChecks("/health/ready", MeteoHealthCheckEndpoints.CreateReadinessOptions());
 
     logger.ZLogInformation($"MeteoStation app is running...");
     app.Run();
@@ -70,5 +80,5 @@ try
 catch (Exception ex)
 {
     bootstrapLogger.ZLogCritical(ex, $"Critical error during application startup.");
-    throw;
+    Environment.ExitCode = 1;
 }

@@ -1,4 +1,4 @@
-using MeteoStation.Abstractions.Telemetry;
+﻿using MeteoStation.Abstractions.Telemetry;
 using MeteoStation.Meterology;
 
 namespace MeteoStation.Host.UiModels;
@@ -8,6 +8,7 @@ public readonly record struct StationLatestView(
     string Location,
     double? ElevationM,
     string AdapterSerial,
+    string AdapterName,
     byte I2cAddress,
     DateTimeOffset ObservedAtUtc,
     double TemperatureC,

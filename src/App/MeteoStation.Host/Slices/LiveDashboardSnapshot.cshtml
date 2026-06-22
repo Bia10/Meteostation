@@ -2,7 +2,7 @@
 
 @{
     int latestStationIndex = -1;
-    int attentionSensorCount = 0;
+    int attentionItemCount = 0;
     int warmupSensorCount = 0;
 
     for (int stationIndex = 0; stationIndex < Model.Stations.Length; stationIndex++)
@@ -18,26 +18,16 @@
 
     for (int adapterIndex = 0; adapterIndex < Model.Adapters.Length; adapterIndex++)
     {
-        var sensors = Model.Adapters[adapterIndex].Sensors;
-        for (int sensorIndex = 0; sensorIndex < sensors.Length; sensorIndex++)
-        {
-            if (sensors[sensorIndex].StatusClass is "offline" or "missing" or "stale" or "degraded")
-            {
-                attentionSensorCount++;
-            }
-            else if (sensors[sensorIndex].StatusClass is "warmup")
-            {
-                warmupSensorCount++;
-            }
-        }
+        attentionItemCount += Model.Adapters[adapterIndex].AttentionItemCount;
+        warmupSensorCount += Model.Adapters[adapterIndex].WarmupSensorCount;
     }
 }
 
 <section class="live-dashboard-snapshot live-snapshot" aria-label="Live dashboard">
     <section class="dashboard-command-strip" aria-label="Live operations summary">
-        <article class="dashboard-command-card dashboard-command-card-@FleetTone(attentionSensorCount, warmupSensorCount)">
+        <article class="dashboard-command-card dashboard-command-card-@FleetTone(attentionItemCount, warmupSensorCount)">
             <span>Fleet state</span>
-            <strong>@FleetLabel(attentionSensorCount, warmupSensorCount)</strong>
+            <strong>@FleetLabel(attentionItemCount, warmupSensorCount)</strong>
             <small>@Model.HealthySensorCount.ToString(CultureInfo.InvariantCulture) of @Model.ConfiguredSensorCount.ToString(CultureInfo.InvariantCulture) sensors reporting</small>
         </article>
         <article class="dashboard-command-card">
@@ -50,8 +40,14 @@
             else
             {
                 var latestStation = Model.Stations[latestStationIndex];
+                var latestStationDisplayName = MeteoFormatter.FormatStationDisplayName(
+                    latestStation.AdapterName,
+                    latestStation.AdapterSerial,
+                    latestStation.Location,
+                    latestStation.StationId
+                );
                 <strong>@FormatAge(Model.GeneratedAtUtc, latestStation.ObservedAtUtc)</strong>
-                <small>@latestStation.StationId</small>
+                <small>@latestStationDisplayName</small>
             }
         </article>
         <article class="dashboard-command-card">
@@ -70,8 +66,8 @@
         </article>
         <article class="dashboard-command-card">
             <span>Attention</span>
-            <strong>@attentionSensorCount.ToString(CultureInfo.InvariantCulture)</strong>
-            <small>@AttentionLabel(attentionSensorCount, warmupSensorCount)</small>
+            <strong>@attentionItemCount.ToString(CultureInfo.InvariantCulture)</strong>
+            <small>@AttentionLabel(attentionItemCount, warmupSensorCount)</small>
         </article>
     </section>
 
@@ -123,6 +119,7 @@
                     var adapter = Model.Adapters[adapterIndex];
                     var adapterClass = adapter.IsConnected ? "topology-adapter is-connected" : "topology-adapter is-offline";
                     var reconnectClass = $"topology-reconnect-state is-{adapter.ReconnectState}";
+                    var showHardwareAlert = adapter.ShowHardwareAlert;
                     var i2cRate = I2cRuntimeLabel(adapter);
                     var configuredI2cRate = adapter.I2cFrequencyKHz is uint configuredFrequencyKHz
                         ? I2cModeLabel(configuredFrequencyKHz)
@@ -135,12 +132,16 @@
                         <header class="topology-adapter-header">
                             <div>
                                 <span class="topology-eyebrow">@adapter.ConnectorKind</span>
-                                <h3>@adapter.Name</h3>
+                                <h3>@MeteoFormatter.FormatAdapterDisplayName(adapter.Name, adapter.Serial)</h3>
                                 <p>@adapter.Serial</p>
                             </div>
                             <div class="topology-adapter-actions">
-                                <span class="topology-state">@(adapter.IsConnected ? "active" : "offline")</span>
-                                @if (adapter.ReconnectState != "idle")
+                                <span class="topology-state">@(adapter.IsConnected ? "connected" : "offline")</span>
+                                @if (showHardwareAlert)
+                                {
+                                    <span class="topology-reconnect-state @HardwareStateClass(adapter.HardwareState)">@adapter.HardwareLabel</span>
+                                }
+                                @if (adapter.ShowReconnectBadge)
                                 {
                                     <span class="@reconnectClass">@adapter.ReconnectLabel</span>
                                 }
@@ -175,9 +176,14 @@
                             </div>
                         </dl>
 
+                        @if (adapter.ShowHardwareMessage)
+                        {
+                            <p class="topology-sensor-error"><strong>Hardware:</strong> @adapter.HardwareMessage</p>
+                        }
+
                         @if (adapter.Sensors.Length == 0)
                         {
-                            <p class="empty-state compact">No sensors assigned.</p>
+                            <p class="empty-state compact">@EmptyAdapterStateLabel(adapter)</p>
                         }
                         else
                         {
@@ -186,10 +192,10 @@
                                 {
                                     var sensor = adapter.Sensors[sensorIndex];
                                     var sensorClass = $"topology-sensor is-{sensor.StatusClass}";
-                                    var lastSample = sensor.LastObservedAtUtc?.ToString("HH:mm:ss 'UTC'", CultureInfo.InvariantCulture) ?? "never";
-                                    var lastPoll = sensor.LastSeenUtc?.ToString("HH:mm:ss 'UTC'", CultureInfo.InvariantCulture) ?? "never";
-                                    var lastSuccess = sensor.LastSuccessUtc?.ToString("HH:mm:ss 'UTC'", CultureInfo.InvariantCulture) ?? "never";
-                                    var lastErrorAt = sensor.LastErrorUtc?.ToString("HH:mm:ss 'UTC'", CultureInfo.InvariantCulture) ?? "none";
+                                    var lastSample = MeteoFormatter.FormatHostTime(sensor.LastObservedAtUtc, "never");
+                                    var lastPoll = MeteoFormatter.FormatHostTime(sensor.LastSeenUtc, "never");
+                                    var lastSuccess = MeteoFormatter.FormatHostTime(sensor.LastSuccessUtc, "never");
+                                    var lastErrorAt = MeteoFormatter.FormatHostTime(sensor.LastErrorUtc, "none");
                                     var offlineReason = string.IsNullOrWhiteSpace(sensor.LastError)
                                         ? "No error message has been recorded for the current state."
                                         : sensor.LastError;
@@ -199,7 +205,7 @@
                                         <header>
                                             <div>
                                                 <span>@sensor.Kind</span>
-                                                <h4><a href="/stations/@Uri.EscapeDataString(sensor.StationId)">@sensor.StationId</a></h4>
+                                                <h4><a href="/stations/@Uri.EscapeDataString(sensor.StationId)">@MeteoFormatter.FormatSensorDisplayName(sensor.Location, sensor.StationId)</a></h4>
                                             </div>
                                             <span>@sensor.StatusLabel</span>
                                         </header>
@@ -284,18 +290,29 @@
             : "Default";
     }
 
-    private static string FleetTone(int attentionSensorCount, int warmupSensorCount) =>
-        attentionSensorCount > 0 ? "warn" : warmupSensorCount > 0 ? "info" : "good";
+    private static string FleetTone(int attentionItemCount, int warmupSensorCount) =>
+        attentionItemCount > 0 ? "warn" : warmupSensorCount > 0 ? "info" : "good";
 
-    private static string FleetLabel(int attentionSensorCount, int warmupSensorCount) =>
-        attentionSensorCount > 0 ? "Review" : warmupSensorCount > 0 ? "Warming" : "Nominal";
+    private static string FleetLabel(int attentionItemCount, int warmupSensorCount) =>
+        attentionItemCount > 0 ? "Review" : warmupSensorCount > 0 ? "Warming" : "Nominal";
 
-    private static string AttentionLabel(int attentionSensorCount, int warmupSensorCount) =>
-        attentionSensorCount > 0
-            ? "Sensors need review"
+    private static string AttentionLabel(int attentionItemCount, int warmupSensorCount) =>
+        attentionItemCount > 0
+            ? "Adapters or sensors need review"
             : warmupSensorCount > 0
                 ? $"{warmupSensorCount.ToString(CultureInfo.InvariantCulture)} warming up"
-                : "No active sensor issues";
+                : "No active hardware or sensor issues";
+
+    private static string EmptyAdapterStateLabel(DashboardAdapterView adapter) =>
+        adapter.ShowHardwareAlert ? $"{adapter.HardwareLabel}." : "No sensors assigned.";
+
+    private static string HardwareStateClass(string state) =>
+        state switch
+        {
+            "sensor-unavailable" => "is-failed",
+            "probe-failed" => "is-failed",
+            _ => "is-succeeded",
+        };
 
 
     private static string FormatAge(DateTimeOffset generatedAtUtc, DateTimeOffset observedAtUtc)

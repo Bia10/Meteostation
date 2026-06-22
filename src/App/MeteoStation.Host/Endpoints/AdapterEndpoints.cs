@@ -1,4 +1,4 @@
-using MeteoStation.Acquisition;
+﻿using MeteoStation.Abstractions.Acquisition;
 
 namespace MeteoStation.Host.Endpoints;
 
@@ -8,7 +8,7 @@ public static class AdapterEndpoints
     {
         endpoints.MapPost(
             "/adapters/{serial}/reconnect",
-            (string serial, string? returnUrl, AdapterFleetService fleet, HttpContext context) =>
+            (string serial, string? returnUrl, IAdapterFleetCoordinator fleet, HttpContext context) =>
             {
                 if (!EndpointRequestGuard.IsSameOriginOrNonBrowser(context.Request))
                 {

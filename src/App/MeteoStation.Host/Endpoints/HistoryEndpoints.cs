@@ -1,4 +1,4 @@
-using MeteoStation.Abstractions.Storage;
+﻿using MeteoStation.Abstractions.Storage;
 using MeteoStation.Abstractions.Telemetry;
 using MeteoStation.Configuration;
 using MeteoStation.Host.Queries;
@@ -117,7 +117,7 @@ public static class HistoryEndpoints
             && Enum.TryParse(quality, ignoreCase: true, out ReadingQuality parsedQuality)
         )
         {
-            label = parsedQuality.ToString();
+            label = MeteoFormatter.LabelForQuality(parsedQuality);
             return parsedQuality;
         }
 

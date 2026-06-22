@@ -1,3 +1,4 @@
+﻿using MeteoStation.Abstractions.Acquisition;
 using MeteoStation.Abstractions.Storage;
 using MeteoStation.Acquisition;
 using MeteoStation.Configuration;
@@ -23,13 +24,8 @@ public static class DashboardEndpoints
             ) =>
             {
                 await settings.InitializeAsync(ct);
-                var model = await DashboardQuery.LoadAsync(
-                    settings.Current.ApplyTo(options),
-                    readings,
-                    statuses,
-                    fleet,
-                    ct
-                );
+                var effectiveOptions = fleet.GetEffectiveOptions(settings.Current.ApplyTo(options));
+                var model = await DashboardQuery.LoadAsync(effectiveOptions, readings, statuses, fleet, ct);
                 context.Response.ContentType = "text/html; charset=utf-8";
                 await Dashboard.Create(model).RenderAsync(context.Response.BodyWriter);
             }

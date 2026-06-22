@@ -1,3 +1,4 @@
+﻿using MeteoStation.Abstractions.Acquisition;
 using MeteoStation.Abstractions.Storage;
 using MeteoStation.Acquisition;
 using MeteoStation.Configuration;
@@ -24,13 +25,8 @@ public static class StatusEndpoints
             ) =>
             {
                 await settings.InitializeAsync(ct);
-                var topology = await DashboardQuery.LoadAsync(
-                    settings.Current.ApplyTo(options),
-                    readings,
-                    statuses,
-                    fleet,
-                    ct
-                );
+                var effectiveOptions = fleet.GetEffectiveOptions(settings.Current.ApplyTo(options));
+                var topology = await DashboardQuery.LoadAsync(effectiveOptions, readings, statuses, fleet, ct);
                 var adapterViews = new AdapterStatusView[topology.Adapters.Length];
                 int sensorCount = 0;
                 for (int i = 0; i < topology.Adapters.Length; i++)
@@ -39,6 +35,9 @@ public static class StatusEndpoints
                         topology.Adapters[i].Name,
                         topology.Adapters[i].Serial,
                         topology.Adapters[i].IsConnected,
+                        topology.Adapters[i].HardwareState,
+                        topology.Adapters[i].HardwareLabel,
+                        topology.Adapters[i].HardwareMessage,
                         topology.Adapters[i].Sensors.Length,
                         topology.Adapters[i].I2cFrequencyKHz,
                         topology.Adapters[i].ActiveI2cFrequencyKHz,

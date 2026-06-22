@@ -1,4 +1,4 @@
-using MeteoStation.Abstractions.Rules;
+﻿using MeteoStation.Abstractions.Rules;
 using MeteoStation.Abstractions.Storage;
 using MeteoStation.Configuration;
 using MeteoStation.Host.Queries;
@@ -25,6 +25,7 @@ public static class AlertEndpoints
                 int? page,
                 IMeteoStationSettings settings,
                 IAlertStore alertStore,
+                IReadingStore readings,
                 HttpContext context,
                 CancellationToken ct
             ) =>
@@ -48,12 +49,16 @@ public static class AlertEndpoints
                     ReadingRange.GetChartQueryLimit(normalizedRange),
                     ct
                 );
+                IReadOnlyDictionary<string, StationDisplayNames> stationDisplayNames = StationDisplayLookup.Create(
+                    await readings.GetLatestForAllStationsAsync(ct)
+                );
                 int totalCount = CountMatchingRows(rows, normalizedSeverity, normalizedRule, normalizedMessage, ct);
                 int totalPages = totalCount == 0 ? 1 : (int)Math.Ceiling((double)totalCount / normalizedCount);
                 int normalizedPage = Math.Clamp(page ?? 1, 1, totalPages);
                 int skip = (normalizedPage - 1) * normalizedCount;
                 AlertView[] views = BuildPageViews(
                     rows,
+                    stationDisplayNames,
                     normalizedSeverity,
                     normalizedRule,
                     normalizedMessage,
@@ -98,7 +103,7 @@ public static class AlertEndpoints
             && Enum.TryParse(severity, ignoreCase: true, out AlertSeverity parsedSeverity)
         )
         {
-            label = parsedSeverity.ToString();
+            label = MeteoFormatter.LabelForAlertSeverity(parsedSeverity);
             return parsedSeverity;
         }
 
@@ -136,6 +141,7 @@ public static class AlertEndpoints
 
     private static AlertView[] BuildPageViews(
         AlertEvent[] rows,
+        IReadOnlyDictionary<string, StationDisplayNames> stationDisplayNames,
         AlertSeverity? severity,
         string? rule,
         string? message,
@@ -156,7 +162,12 @@ public static class AlertEndpoints
 
             if (matchIndex >= skip)
             {
-                views.Add(ViewMapping.ToView(in rows[rowIndex]));
+                views.Add(
+                    ViewMapping.ToView(
+                        in rows[rowIndex],
+                        StationDisplayLookup.Resolve(stationDisplayNames, rows[rowIndex].StationId).StationName
+                    )
+                );
             }
 
             matchIndex++;

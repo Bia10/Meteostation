@@ -7,6 +7,7 @@
 
 @{
     int connectedAdapters = 0;
+    int adapterAttentionCount = 0;
     int attentionSensors = 0;
     int warmingSensors = 0;
 
@@ -15,6 +16,11 @@
         if (Model.Adapters[adapterIndex].IsConnected)
         {
             connectedAdapters++;
+        }
+
+        if (Model.Adapters[adapterIndex].HardwareState is "sensor-unavailable" or "probe-failed")
+        {
+            adapterAttentionCount++;
         }
     }
 
@@ -35,12 +41,12 @@
     <article class="status-overview-card">
         <span>Host</span>
         <strong>@Model.Message</strong>
-        <small>Generated @Model.GeneratedAtUtc.ToString("HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)</small>
+        <small>Generated @MeteoFormatter.FormatHostTime(Model.GeneratedAtUtc)</small>
     </article>
-    <article class="status-overview-card">
+    <article class="status-overview-card status-overview-card-@(adapterAttentionCount > 0 ? "warn" : "good")">
         <span>Adapters</span>
         <strong>@connectedAdapters.ToString(CultureInfo.InvariantCulture) / @Model.Adapters.Length.ToString(CultureInfo.InvariantCulture)</strong>
-        <small>Connected</small>
+        <small>@(adapterAttentionCount > 0 ? $"{adapterAttentionCount.ToString(CultureInfo.InvariantCulture)} need review" : "Connected")</small>
     </article>
     <article class="status-overview-card status-overview-card-@AttentionTone(attentionSensors, warmingSensors)">
         <span>Sensors</span>
@@ -70,19 +76,31 @@ else
     {
         var sensor = Model.Sensors[i];
         var stateClass = $"sensor-state is-{sensor.StatusClass}";
-        var lastPoll = sensor.LastSeenUtc?.ToString("u", CultureInfo.InvariantCulture) ?? "never";
-        var lastSample = sensor.LastObservedAtUtc?.ToString("u", CultureInfo.InvariantCulture) ?? "never";
-        var lastSuccess = sensor.LastSuccessUtc?.ToString("u", CultureInfo.InvariantCulture) ?? "never";
-        var lastError = sensor.LastErrorUtc?.ToString("u", CultureInfo.InvariantCulture) ?? "none";
+        var lastPoll = MeteoFormatter.FormatHostDateTime(sensor.LastSeenUtc, "never");
+        var lastSample = MeteoFormatter.FormatHostDateTime(sensor.LastObservedAtUtc, "never");
+        var lastSuccess = MeteoFormatter.FormatHostDateTime(sensor.LastSuccessUtc, "never");
+        var lastError = MeteoFormatter.FormatHostDateTime(sensor.LastErrorUtc, "none");
         var hasError = !string.IsNullOrWhiteSpace(sensor.LastError);
         var hasActiveProblem = sensor.StatusClass is "offline" or "missing" or "stale" or "degraded";
         var errorCellClass = hasError
             ? hasActiveProblem ? "status-error-cell is-current" : "status-error-cell is-previous"
             : "status-error-cell is-empty";
         var lastErrorMessage = hasError ? sensor.LastError : "none";
+        var adapterDisplayName = string.Empty;
+        for (int adapterIndex = 0; adapterIndex < Model.Adapters.Length; adapterIndex++)
+        {
+            if (string.Equals(Model.Adapters[adapterIndex].Serial, sensor.AdapterSerial, StringComparison.OrdinalIgnoreCase))
+            {
+                adapterDisplayName = MeteoFormatter.FormatAdapterDisplayName(
+                    Model.Adapters[adapterIndex].Name,
+                    Model.Adapters[adapterIndex].Serial
+                );
+                break;
+            }
+        }
         <tr>
-            <th scope="row"><a href="/stations/@Uri.EscapeDataString(sensor.StationId)">@sensor.StationId</a></th>
-            <td>@sensor.AdapterSerial</td>
+            <th scope="row"><a href="/stations/@Uri.EscapeDataString(sensor.StationId)">@MeteoFormatter.FormatSensorDisplayName(sensor.Location, sensor.StationId)</a></th>
+            <td>@(string.IsNullOrWhiteSpace(adapterDisplayName) ? sensor.AdapterSerial : adapterDisplayName)</td>
             <td>@sensor.I2cAddressLabel</td>
             <td class="cell-status"><span class="@stateClass">@sensor.StatusLabel</span></td>
             <td class="cell-time"><time>@lastPoll</time></td>

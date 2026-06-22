@@ -1,4 +1,4 @@
-using MeteoStation.Abstractions.Storage;
+﻿using MeteoStation.Abstractions.Storage;
 using MeteoStation.Abstractions.Telemetry;
 using MeteoStation.Host.UiModels;
 using MeteoStation.Meterology;
@@ -20,6 +20,7 @@ public static class StationDetailQuery
         string? timeUnit,
         string? chartMetric,
         string? scale,
+        string? timeScale,
         string? yMin,
         string? yMax,
         string? tab,
@@ -29,6 +30,7 @@ public static class StationDetailQuery
     {
         string normalizedChartMetric = NormalizeChartMetric(chartMetric);
         ChartScaleSelection chartScale = ChartScale.Normalize(scale, yMin, yMax);
+        ChartTimeScaleSelection chartTimeScale = ChartTimeScale.Normalize(timeScale);
         ChartTimeRangeSelection timeRange = ChartTimeRange.Normalize(range, timeAmount, timeUnit);
         string normalizedTab = NormalizeTab(tab);
 
@@ -106,10 +108,12 @@ public static class StationDetailQuery
             timeRange.TimeUnit,
             normalizedChartMetric,
             chartScale.Mode,
+            chartTimeScale.Mode,
             chartScale.Minimum,
             chartScale.Maximum,
             StationChartCatalog.MetricViews,
             ChartScale.ScaleViews,
+            ChartTimeScale.TimeScaleViews,
             normalizedTab,
             ViewMapping.ToView(in latestReadingInRange),
             readingViews,
@@ -129,6 +133,7 @@ public static class StationDetailQuery
         string? timeUnit,
         string? chartMetric,
         string? scale,
+        string? timeScale,
         string? yMin,
         string? yMax,
         string? tab,
@@ -142,18 +147,27 @@ public static class StationDetailQuery
             return null;
         }
 
+        string displayName = MeteoFormatter.FormatStationDisplayName(
+            latestReading.Value.Endpoint.AdapterName,
+            latestReading.Value.Endpoint.AdapterSerial,
+            latestReading.Value.Endpoint.Location,
+            latestReading.Value.Endpoint.StationId
+        );
         ChartScaleSelection chartScale = ChartScale.Normalize(scale, yMin, yMax);
+        ChartTimeScaleSelection chartTimeScale = ChartTimeScale.Normalize(timeScale);
         ChartTimeRangeSelection timeRange = ChartTimeRange.Normalize(range, timeAmount, timeUnit);
         return new StationDetailShellView(
             DateTimeOffset.UtcNow,
             true,
             stationId,
+            displayName,
             timeRange.Label,
             timeRange.Range,
             timeRange.TimeAmount,
             timeRange.TimeUnit,
             NormalizeChartMetric(chartMetric),
             chartScale.Mode,
+            chartTimeScale.Mode,
             chartScale.Minimum,
             chartScale.Maximum,
             NormalizeTab(tab)

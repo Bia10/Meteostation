@@ -9,15 +9,24 @@ public class ChartTimeRangeTests
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+        var fiveMinutes = ChartTimeRange.Normalize("5m", null, null);
         var oneHour = ChartTimeRange.Normalize("1h", null, null);
-        var oneDay = ChartTimeRange.Normalize("24h", null, null);
+        var oneDay = ChartTimeRange.Normalize("1d", null, null);
+        var legacyOneDay = ChartTimeRange.Normalize("24h", null, null);
         var sevenDays = ChartTimeRange.Normalize("7d", null, null);
 
+        await Assert.That(fiveMinutes.Span).IsEqualTo(TimeSpan.FromMinutes(5));
+        await Assert.That(fiveMinutes.Label).IsEqualTo("5m");
+        await Assert.That(fiveMinutes.Range).IsEqualTo("5m");
         await Assert.That(oneHour.Span).IsEqualTo(TimeSpan.FromHours(1));
         await Assert.That(oneHour.Label).IsEqualTo("1h");
         await Assert.That(oneHour.Range).IsEqualTo("1h");
         await Assert.That(oneDay.Span).IsEqualTo(TimeSpan.FromHours(24));
-        await Assert.That(oneDay.Label).IsEqualTo("24h");
+        await Assert.That(oneDay.Label).IsEqualTo("1d");
+        await Assert.That(oneDay.Range).IsEqualTo("1d");
+        await Assert.That(legacyOneDay.Span).IsEqualTo(TimeSpan.FromHours(24));
+        await Assert.That(legacyOneDay.Label).IsEqualTo("1d");
+        await Assert.That(legacyOneDay.Range).IsEqualTo("1d");
         await Assert.That(sevenDays.Span).IsEqualTo(TimeSpan.FromDays(7));
         await Assert.That(sevenDays.Label).IsEqualTo("7d");
     }
@@ -54,10 +63,10 @@ public class ChartTimeRangeTests
         var missingUnit = ChartTimeRange.Normalize("custom", "6", null);
 
         await Assert.That(malformed.Span).IsEqualTo(TimeSpan.FromHours(24));
-        await Assert.That(malformed.Label).IsEqualTo("24h");
-        await Assert.That(malformed.Range).IsEqualTo("24h");
+        await Assert.That(malformed.Label).IsEqualTo("1d");
+        await Assert.That(malformed.Range).IsEqualTo("1d");
         await Assert.That(missingUnit.Span).IsEqualTo(TimeSpan.FromHours(24));
-        await Assert.That(missingUnit.Label).IsEqualTo("24h");
+        await Assert.That(missingUnit.Label).IsEqualTo("1d");
     }
 
     [Test]
@@ -79,6 +88,7 @@ public class ChartTimeRangeTests
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+        await Assert.That(ChartTimeRange.GetChartQueryLimit(ChartTimeRange.Normalize("5m", null, null))).IsEqualTo(600);
         await Assert
             .That(ChartTimeRange.GetChartQueryLimit(ChartTimeRange.Normalize("custom", "45", "m")))
             .IsEqualTo(3_600);
