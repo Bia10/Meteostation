@@ -29,19 +29,19 @@ public sealed class SensorHealthCheck : IHealthCheck
                 return HealthCheckResult.Healthy("No sensor status records exist yet.");
             }
 
-            int offlineCount = 0;
+            int unhealthyCount = 0;
             ReadOnlySpan<SensorStatus> statusSpan = status;
             foreach (ref readonly var s in statusSpan)
             {
-                if (s.State == SensorState.Offline)
+                if (s.State is SensorState.Degraded or SensorState.Offline or SensorState.Missing)
                 {
-                    offlineCount++;
+                    unhealthyCount++;
                 }
             }
 
-            if (offlineCount > 0)
+            if (unhealthyCount > 0)
             {
-                return HealthCheckResult.Degraded($"{offlineCount} sensors are offline.");
+                return HealthCheckResult.Degraded($"{unhealthyCount} sensors need attention.");
             }
 
             return HealthCheckResult.Healthy("All active sensors are healthy.");

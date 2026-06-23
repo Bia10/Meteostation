@@ -14,7 +14,8 @@ public sealed class TelemetryPipeline(
     ITelemetryEnricher enricher,
     IFallbackReadingStore fallback,
     WeatherReadingEventBus readingEvents,
-    ILogger<TelemetryPipeline> logger
+    ILogger<TelemetryPipeline> logger,
+    ISensorAnomalyGate? anomalyGate = null
 ) : ITelemetryPipeline
 {
     private const byte ActiveAlertMarker = 1;
@@ -26,6 +27,7 @@ public sealed class TelemetryPipeline(
     private readonly IFallbackReadingStore _fallback = fallback;
     private readonly WeatherReadingEventBus _readingEvents = readingEvents;
     private readonly ILogger<TelemetryPipeline> _logger = logger;
+    private readonly ISensorAnomalyGate _anomalyGate = anomalyGate ?? SensorAnomalyGate.Disabled;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<
         (string StationId, string RuleName),
         byte
@@ -41,9 +43,33 @@ public sealed class TelemetryPipeline(
     {
         double? pressureTrend = await TryCalculatePressureTrendAsync(endpoint, raw, cancellationToken);
         var processed = _enricher.Enrich(endpoint, in raw, sampleIndex, isWarmup, pressureTrend);
-        await AppendReadingAsync(endpoint.StationId, processed, cancellationToken);
+        processed = ApplySensorAnomalyGate(endpoint.StationId, in processed);
+        if (!await TryAppendReadingAsync(endpoint.StationId, processed, cancellationToken))
+        {
+            return;
+        }
+
         _readingEvents.Publish(in processed);
         await ApplyRulesAsync(endpoint.StationId, processed, cancellationToken);
+    }
+
+    private ProcessedWeatherReading ApplySensorAnomalyGate(string stationId, in ProcessedWeatherReading processed)
+    {
+        SensorAnomalyAssessment assessment = _anomalyGate.Assess(stationId, in processed);
+        if (assessment.Quality == processed.Quality)
+        {
+            return processed;
+        }
+
+        if (assessment.Reason is string reason)
+        {
+            _logger.ZLogWarning($"Sensor anomaly flagged for station {stationId}: {reason}");
+        }
+
+        return processed with
+        {
+            Quality = assessment.Quality,
+        };
     }
 
     private async ValueTask<double?> TryCalculatePressureTrendAsync(
@@ -98,7 +124,7 @@ public sealed class TelemetryPipeline(
         return timeDiffHours > 0 ? (raw.PressureHPa - closestPressure) / timeDiffHours : null;
     }
 
-    private async ValueTask AppendReadingAsync(
+    private async ValueTask<bool> TryAppendReadingAsync(
         string stationId,
         ProcessedWeatherReading processed,
         CancellationToken cancellationToken
@@ -107,7 +133,7 @@ public sealed class TelemetryPipeline(
         try
         {
             await _readings.AppendAsync(processed, cancellationToken);
-            return;
+            return true;
         }
         catch (OperationCanceledException)
         {
@@ -115,11 +141,11 @@ public sealed class TelemetryPipeline(
         }
         catch (Exception ex)
         {
-            await AppendFallbackReadingAsync(stationId, processed, ex, cancellationToken);
+            return await TryAppendFallbackReadingAsync(stationId, processed, ex, cancellationToken);
         }
     }
 
-    private async ValueTask AppendFallbackReadingAsync(
+    private async ValueTask<bool> TryAppendFallbackReadingAsync(
         string stationId,
         ProcessedWeatherReading processed,
         Exception durableStoreException,
@@ -134,6 +160,7 @@ public sealed class TelemetryPipeline(
         try
         {
             await _fallback.AppendAsync(processed, cancellationToken);
+            return true;
         }
         catch (OperationCanceledException)
         {
@@ -142,6 +169,7 @@ public sealed class TelemetryPipeline(
         catch (Exception fallbackEx)
         {
             _logger.ZLogError(fallbackEx, $"Failed to write to JSONL fallback for station {stationId}.");
+            return false;
         }
     }
 

@@ -8,6 +8,7 @@ public static class PipelineServiceCollectionExtensions
     {
         services.AddSingleton<ITelemetryValidator, TelemetryValidator>();
         services.AddSingleton<ITelemetryEnricher, TelemetryEnricher>();
+        services.AddSingleton<ISensorAnomalyGate, SensorAnomalyGate>();
         services.AddSingleton<WeatherReadingEventBus>();
         services.AddSingleton<ITelemetryPipeline, TelemetryPipeline>();
         return services;

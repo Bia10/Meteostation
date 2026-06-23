@@ -270,6 +270,11 @@ public sealed class AdapterAutoDiscovery(
                 continue;
             }
 
+            if (options.Acquisition.AutoDiscoverHardware && configuredAdapter.Sensors.Length == 0)
+            {
+                continue;
+            }
+
             mergedAdapters.Add(NormalizeConfiguredAdapter(configuredAdapter));
         }
 

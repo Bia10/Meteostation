@@ -58,7 +58,7 @@ else
         </article>
         <article class="station-list-overview-primary">
             <span>Latest sample</span>
-            <strong>@FormatAge(Model.GeneratedAtUtc, latestStation.ObservedAtUtc)</strong>
+            <strong>@MeteoFormatter.FormatRelativeAge(Model.GeneratedAtUtc, latestStation.ObservedAtUtc)</strong>
             <small>@latestStationDisplayName</small>
         </article>
         <article class="station-list-overview-@AttentionTone(attentionStationCount)">
@@ -78,19 +78,4 @@ else
 
 @functions {
     private static string AttentionTone(int attentionStationCount) => attentionStationCount == 0 ? "good" : "warn";
-
-    private static string FormatAge(DateTimeOffset generatedAtUtc, DateTimeOffset observedAtUtc)
-    {
-        TimeSpan age = generatedAtUtc - observedAtUtc;
-        if (age < TimeSpan.Zero)
-        {
-            age = TimeSpan.Zero;
-        }
-
-        return age.TotalMinutes < 1
-            ? $"{Math.Max(0, (int)age.TotalSeconds).ToString(CultureInfo.InvariantCulture)}s ago"
-            : age.TotalHours < 1
-                ? $"{((int)age.TotalMinutes).ToString(CultureInfo.InvariantCulture)}m ago"
-                : $"{age.TotalHours.ToString("0.0", CultureInfo.InvariantCulture)}h ago";
-    }
 }

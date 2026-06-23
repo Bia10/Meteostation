@@ -33,7 +33,7 @@ public sealed class MeteoStationRuntimeSettings
             Acquisition = Clone(Acquisition),
             Rules = Clone(Rules),
             Ui = Clone(Ui),
-            Adapters = ApplyAdapters(options.Adapters, Adapters),
+            Adapters = ApplyAdapters(options.Adapters, Adapters, Acquisition.AutoDiscoverHardware),
         };
     }
 
@@ -131,29 +131,78 @@ public sealed class MeteoStationRuntimeSettings
         return clones;
     }
 
-    private static AdapterOptions[] ApplyAdapters(AdapterOptions[] adapters, RuntimeAdapterSettings[] runtimeAdapters)
+    private static AdapterOptions[] ApplyAdapters(
+        AdapterOptions[] adapters,
+        RuntimeAdapterSettings[] runtimeAdapters,
+        bool autoDiscoverHardware
+    )
     {
-        if (adapters.Length == 0)
+        if (adapters.Length == 0 && !autoDiscoverHardware)
         {
             return [];
         }
 
-        var applied = new AdapterOptions[adapters.Length];
+        var applied = new List<AdapterOptions>(adapters.Length + runtimeAdapters.Length);
+        var appliedSerials = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (int adapterIndex = 0; adapterIndex < adapters.Length; adapterIndex++)
         {
             var adapter = adapters[adapterIndex];
             RuntimeAdapterSettings? runtime = FindRuntimeAdapter(runtimeAdapters, adapter.Serial);
-            applied[adapterIndex] = new AdapterOptions
+            applied.Add(
+                new AdapterOptions
+                {
+                    Name = string.IsNullOrWhiteSpace(runtime?.Name) ? adapter.Name : runtime.Name,
+                    Serial = adapter.Serial,
+                    I2cFrequencyKHz = runtime?.I2cFrequencyKHz ?? adapter.I2cFrequencyKHz,
+                    PeriodMs = runtime?.PeriodMs ?? adapter.PeriodMs,
+                    Sensors = CloneSensors(adapter.Sensors),
+                }
+            );
+            if (!string.IsNullOrWhiteSpace(adapter.Serial))
             {
-                Name = string.IsNullOrWhiteSpace(runtime?.Name) ? adapter.Name : runtime.Name,
-                Serial = adapter.Serial,
-                I2cFrequencyKHz = runtime?.I2cFrequencyKHz ?? adapter.I2cFrequencyKHz,
-                PeriodMs = runtime?.PeriodMs ?? adapter.PeriodMs,
-                Sensors = CloneSensors(adapter.Sensors),
-            };
+                appliedSerials.Add(adapter.Serial);
+            }
         }
 
-        return applied;
+        if (autoDiscoverHardware)
+        {
+            AddRuntimeOnlyAdapters(applied, runtimeAdapters, appliedSerials);
+        }
+
+        return [.. applied];
+    }
+
+    private static void AddRuntimeOnlyAdapters(
+        List<AdapterOptions> adapters,
+        RuntimeAdapterSettings[] runtimeAdapters,
+        HashSet<string> appliedSerials
+    )
+    {
+        var runtimeOnlyAdapters = new List<AdapterOptions>();
+        for (int adapterIndex = runtimeAdapters.Length - 1; adapterIndex >= 0; adapterIndex--)
+        {
+            var runtimeAdapter = runtimeAdapters[adapterIndex];
+            if (string.IsNullOrWhiteSpace(runtimeAdapter.Serial) || !appliedSerials.Add(runtimeAdapter.Serial))
+            {
+                continue;
+            }
+
+            runtimeOnlyAdapters.Add(
+                new AdapterOptions
+                {
+                    Name = runtimeAdapter.Name,
+                    Serial = runtimeAdapter.Serial,
+                    I2cFrequencyKHz = runtimeAdapter.I2cFrequencyKHz,
+                    PeriodMs = runtimeAdapter.PeriodMs,
+                    Sensors = [],
+                }
+            );
+        }
+
+        for (int adapterIndex = runtimeOnlyAdapters.Count - 1; adapterIndex >= 0; adapterIndex--)
+        {
+            adapters.Add(runtimeOnlyAdapters[adapterIndex]);
+        }
     }
 
     private static RuntimeAdapterSettings? FindRuntimeAdapter(RuntimeAdapterSettings[] adapters, string serial)

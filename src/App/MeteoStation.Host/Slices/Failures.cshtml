@@ -14,29 +14,29 @@
     <div class="filter-field">
         <label for="failures-range">Range</label>
         <select id="failures-range" name="range">
-            <option value="1h" selected="@(Model.Range == "1h")">1 hour</option>
-            <option value="1d" selected="@(Model.Range == "1d")">1 day</option>
-            <option value="7d" selected="@(Model.Range == "7d")">7 days</option>
+            <option value="1h" @Selected(Model.Range == "1h")>1 hour</option>
+            <option value="1d" @Selected(Model.Range == "1d")>1 day</option>
+            <option value="7d" @Selected(Model.Range == "7d")>7 days</option>
         </select>
     </div>
     <div class="filter-field">
         <label for="failures-count">Count</label>
         <select id="failures-count" name="count">
-            <option value="25" selected="@(Model.Count == 25)">25</option>
-            <option value="50" selected="@(Model.Count == 50)">50</option>
-            <option value="100" selected="@(Model.Count == 100)">100</option>
-            <option value="250" selected="@(Model.Count == 250)">250</option>
-            <option value="500" selected="@(Model.Count == 500)">500</option>
+            <option value="25" @Selected(Model.Count == 25)>25</option>
+            <option value="50" @Selected(Model.Count == 50)>50</option>
+            <option value="100" @Selected(Model.Count == 100)>100</option>
+            <option value="250" @Selected(Model.Count == 250)>250</option>
+            <option value="500" @Selected(Model.Count == 500)>500</option>
         </select>
     </div>
     <div class="filter-field">
         <label for="failures-state">State</label>
         <select id="failures-state" name="state">
-            <option value="all" selected="@IsState("all")">All</option>
-            <option value="Missing" selected="@IsState("Missing")">Missing</option>
-            <option value="Offline" selected="@IsState("Offline")">Offline</option>
-            <option value="Degraded" selected="@IsState("Degraded")">Degraded</option>
-            <option value="Unknown" selected="@IsState("Unknown")">Unknown</option>
+            <option value="all" @Selected(IsState("all"))>All</option>
+            <option value="Missing" @Selected(IsState("Missing"))>Missing</option>
+            <option value="Offline" @Selected(IsState("Offline"))>Offline</option>
+            <option value="Degraded" @Selected(IsState("Degraded"))>Degraded</option>
+            <option value="Unknown" @Selected(IsState("Unknown"))>Unknown</option>
         </select>
     </div>
     <fieldset class="value-filter-group">
@@ -110,7 +110,7 @@
 else
 {
     <section class="table-scroll" aria-labelledby="failures-title">
-        <table class="analytics-table failure-table">
+        <table class="data-table failure-table">
             <caption class="visually-hidden">Recent station failures</caption>
             <thead>
                 <tr>
@@ -131,16 +131,16 @@ else
                 {
                     var failure = Model.Failures[failureIndex];
                     <tr>
-                        <td>@failure.Id.ToString(CultureInfo.InvariantCulture)</td>
-                        <td>@MeteoFormatter.FormatHostDateTime(failure.ObservedAtUtc)</td>
+                        <td class="cell-numeric">@failure.Id.ToString(CultureInfo.InvariantCulture)</td>
+                        <td class="cell-time"><time>@MeteoFormatter.FormatHostDateTime(failure.ObservedAtUtc)</time></td>
                         <th scope="row"><a href="/stations/@Uri.EscapeDataString(failure.StationId)">@failure.DisplayName</a></th>
-                        <td><span class="sensor-state is-@failure.StateClass">@failure.State</span></td>
+                        <td class="cell-status"><span class="sensor-state is-@failure.StateClass">@failure.State</span></td>
                         <td>@failure.Category</td>
                         <td class="failure-message-cell">@failure.Message</td>
                         <td>@failure.AdapterDisplayName</td>
                         <td>@failure.I2cAddress</td>
-                        <td>@failure.ConsecutiveFailures.ToString(CultureInfo.InvariantCulture)</td>
-                        <td>@MeteoFormatter.FormatHostDateTime(failure.LastSuccessUtc, "never")</td>
+                        <td class="cell-numeric">@failure.ConsecutiveFailures.ToString(CultureInfo.InvariantCulture)</td>
+                        <td class="cell-time">@MeteoFormatter.FormatHostDateTime(failure.LastSuccessUtc, "never")</td>
                     </tr>
                 }
             </tbody>
@@ -150,6 +150,8 @@ else
 
 @functions {
     public LayoutView LayoutModel => new("Failures", Model.GeneratedAtUtc, 10, "/failures", Model.TextGlowEnabled);
+
+    private static string Selected(bool selected) => selected ? "selected" : string.Empty;
 
     private bool IsState(string state) => string.Equals(Model.State, state, StringComparison.OrdinalIgnoreCase);
 

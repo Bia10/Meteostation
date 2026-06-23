@@ -68,6 +68,41 @@ public class OptionsValidationTests
     }
 
     [Test]
+    public async Task RuntimeSettingsApplyTo_ShouldIncludeRuntimeAdapters_WhenStartupAdaptersAreEmptyAndAutoDiscoveryIsEnabled()
+    {
+        var runtimeSettings = new MeteoStationRuntimeSettings
+        {
+            Acquisition = new AcquisitionOptions { AutoDiscoverHardware = true },
+            Rules = new RuleOptions(),
+            Ui = new UiOptions(),
+            Adapters =
+            [
+                new RuntimeAdapterSettings
+                {
+                    Name = "FT232H FTA1",
+                    Serial = "FTA1",
+                    I2cFrequencyKHz = 400,
+                    PeriodMs = 1_500,
+                },
+            ],
+        };
+        var startupOptions = new MeteoStationOptions
+        {
+            Acquisition = new AcquisitionOptions { AutoDiscoverHardware = true },
+            Adapters = [],
+        };
+
+        MeteoStationOptions applied = runtimeSettings.ApplyTo(startupOptions);
+
+        await Assert.That(applied.Adapters).Count().IsEqualTo(1);
+        await Assert.That(applied.Adapters[0].Name).IsEqualTo("FT232H FTA1");
+        await Assert.That(applied.Adapters[0].Serial).IsEqualTo("FTA1");
+        await Assert.That(applied.Adapters[0].I2cFrequencyKHz).IsEqualTo<uint?>(400);
+        await Assert.That(applied.Adapters[0].PeriodMs).IsEqualTo<int?>(1_500);
+        await Assert.That(applied.Adapters[0].Sensors).IsEmpty();
+    }
+
+    [Test]
     public async Task OptionsValidator_ShouldFail_WhenNoAdaptersConfigured()
     {
         // Arrange

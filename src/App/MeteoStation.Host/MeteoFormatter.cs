@@ -74,11 +74,25 @@ public static class MeteoFormatter
     public static string FormatHostTime(DateTimeOffset? value, string fallback) =>
         value is DateTimeOffset concreteValue ? FormatHostTime(concreteValue) : fallback;
 
+    public static string FormatRelativeAge(DateTimeOffset generatedAtUtc, DateTimeOffset observedAtUtc)
+    {
+        TimeSpan age = generatedAtUtc - observedAtUtc;
+        if (age < TimeSpan.Zero)
+        {
+            age = TimeSpan.Zero;
+        }
+
+        return age.TotalMinutes < 1 ? "Just now"
+            : age.TotalHours < 1 ? $"{Math.Max(1, (int)age.TotalMinutes).ToString(CultureInfo.InvariantCulture)}m ago"
+            : $"{age.TotalHours.ToString("0.0", CultureInfo.InvariantCulture)}h ago";
+    }
+
     public static string CssForQuality(ReadingQuality quality) =>
         quality switch
         {
             ReadingQuality.Good => "quality-good",
             ReadingQuality.Warmup => "quality-warmup",
+            ReadingQuality.Partial => "quality-partial",
             ReadingQuality.Suspicious => "quality-warn",
             ReadingQuality.Failed => "quality-bad",
             _ => "quality-unknown",
@@ -157,7 +171,7 @@ public static class MeteoFormatter
     public static string Bme680StateLabel(string? statusClass, bool isWarmup) =>
         Bme680StateClass(statusClass, isWarmup) switch
         {
-            "warmup" => "GasWarmingUp",
+            "warmup" => "Warming up",
             "missing" => "Not connected",
             _ => "Operating",
         };

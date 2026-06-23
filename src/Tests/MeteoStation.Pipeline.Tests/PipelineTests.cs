@@ -193,6 +193,135 @@ public class PipelineTests
     }
 
     [Test]
+    public async Task Pipeline_ShouldMarkShortTemperatureJumpSuspicious_WhenRecentBaselineIsStable(
+        CancellationToken cancellationToken
+    )
+    {
+        // Arrange
+        var readings = new FakeReadingStore();
+        var alerts = new FakeAlertStore();
+        var fallback = new FakeFallbackWriter();
+
+        var validator = new TelemetryValidator();
+        var enricher = new TelemetryEnricher(validator);
+        using var readingEvents = new WeatherReadingEventBus();
+
+        var pipeline = new TelemetryPipeline(
+            readings,
+            alerts,
+            Array.Empty<IWeatherRule>(),
+            enricher,
+            fallback,
+            readingEvents,
+            NullLogger<TelemetryPipeline>.Instance,
+            new SensorAnomalyGate()
+        );
+
+        var endpoint = new SensorEndpoint("station1", "loc", null, "123", "name", 0x76, SensorKind.Bme680);
+        DateTimeOffset observedAt = new(2026, 6, 23, 7, 47, 55, TimeSpan.Zero);
+        double[] baselineTemperatures = [28.62, 28.63, 28.62, 28.62, 28.63];
+        for (int i = 0; i < baselineTemperatures.Length; i++)
+        {
+            await pipeline.ProcessAsync(
+                endpoint,
+                CreateRawReading(baselineTemperatures[i], observedAt.AddSeconds(i)),
+                i + 1,
+                false,
+                cancellationToken
+            );
+        }
+
+        // Act
+        await pipeline.ProcessAsync(
+            endpoint,
+            CreateRawReading(28.80, observedAt.AddSeconds(5)),
+            6,
+            false,
+            cancellationToken
+        );
+
+        // Assert
+        await Assert.That(readings.Appended).Count().IsEqualTo(6);
+        await Assert.That(readings.Appended[^1].TemperatureC).IsEqualTo(28.80);
+        await Assert.That(readings.Appended[^1].Quality).IsEqualTo(ReadingQuality.Suspicious);
+    }
+
+    [Test]
+    public async Task Pipeline_ShouldAcceptPersistentTemperatureShift_AfterAnomalyConfirmation(
+        CancellationToken cancellationToken
+    )
+    {
+        // Arrange
+        var readings = new FakeReadingStore();
+        var alerts = new FakeAlertStore();
+        var fallback = new FakeFallbackWriter();
+
+        var validator = new TelemetryValidator();
+        var enricher = new TelemetryEnricher(validator);
+        using var readingEvents = new WeatherReadingEventBus();
+
+        var pipeline = new TelemetryPipeline(
+            readings,
+            alerts,
+            Array.Empty<IWeatherRule>(),
+            enricher,
+            fallback,
+            readingEvents,
+            NullLogger<TelemetryPipeline>.Instance,
+            new SensorAnomalyGate()
+        );
+
+        var endpoint = new SensorEndpoint("station1", "loc", null, "123", "name", 0x76, SensorKind.Bme680);
+        DateTimeOffset observedAt = new(2026, 6, 23, 7, 47, 55, TimeSpan.Zero);
+        for (int i = 0; i < 5; i++)
+        {
+            await pipeline.ProcessAsync(
+                endpoint,
+                CreateRawReading(28.62, observedAt.AddSeconds(i)),
+                i + 1,
+                false,
+                cancellationToken
+            );
+        }
+
+        // Act
+        await pipeline.ProcessAsync(
+            endpoint,
+            CreateRawReading(29.00, observedAt.AddSeconds(5)),
+            6,
+            false,
+            cancellationToken
+        );
+        await pipeline.ProcessAsync(
+            endpoint,
+            CreateRawReading(29.01, observedAt.AddSeconds(6)),
+            7,
+            false,
+            cancellationToken
+        );
+        await pipeline.ProcessAsync(
+            endpoint,
+            CreateRawReading(29.02, observedAt.AddSeconds(7)),
+            8,
+            false,
+            cancellationToken
+        );
+        await pipeline.ProcessAsync(
+            endpoint,
+            CreateRawReading(29.03, observedAt.AddSeconds(8)),
+            9,
+            false,
+            cancellationToken
+        );
+
+        // Assert
+        await Assert.That(readings.Appended[^4].Quality).IsEqualTo(ReadingQuality.Suspicious);
+        await Assert.That(readings.Appended[^3].Quality).IsEqualTo(ReadingQuality.Suspicious);
+        await Assert.That(readings.Appended[^2].Quality).IsEqualTo(ReadingQuality.Good);
+        await Assert.That(readings.Appended[^1].Quality).IsEqualTo(ReadingQuality.Good);
+    }
+
+    [Test]
     public async Task ReadingEvents_ShouldBroadcastToEachSubscriber(CancellationToken cancellationToken)
     {
         // Arrange
@@ -299,6 +428,56 @@ public class PipelineTests
         // Assert
         await Assert.That(fallback.Appended).Count().IsEqualTo(1);
         await Assert.That(alerts.Appended).Count().IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Pipeline_ShouldNotPublishOrRecordAlerts_WhenDurableAndFallbackWritesFail(
+        CancellationToken cancellationToken
+    )
+    {
+        // Arrange
+        var readings = new FakeReadingStore { FailAppend = true };
+        var alerts = new FakeAlertStore();
+        var fallback = new FakeFallbackWriter { FailAppend = true };
+
+        var validator = new TelemetryValidator();
+        var enricher = new TelemetryEnricher(validator);
+        using var readingEvents = new WeatherReadingEventBus();
+        using var subscription = readingEvents.Subscribe();
+
+        var pipeline = new TelemetryPipeline(
+            readings,
+            alerts,
+            [new AlwaysTriggeredRule()],
+            enricher,
+            fallback,
+            readingEvents,
+            NullLogger<TelemetryPipeline>.Instance
+        );
+
+        var endpoint = new SensorEndpoint("station1", "loc", null, "123", "name", 0x76, SensorKind.Bme680);
+
+        // Act
+        await pipeline.ProcessAsync(endpoint, CreateRawReading(25.0), 1, false, cancellationToken);
+
+        // Assert
+        await Assert.That(readings.Appended).IsEmpty();
+        await Assert.That(fallback.Appended).IsEmpty();
+        await Assert.That(alerts.Appended).IsEmpty();
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromMilliseconds(50));
+        bool published;
+        try
+        {
+            published = await subscription.Reader.WaitToReadAsync(timeout.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            published = false;
+        }
+
+        await Assert.That(published).IsFalse();
     }
 
     [Test]
@@ -458,12 +637,17 @@ public class PipelineTests
             12.5
         );
 
-    private static RawBme680Reading CreateRawReading(double temperatureC) =>
+    private static RawBme680Reading CreateRawReading(
+        double temperatureC,
+        DateTimeOffset? observedAtUtc = null,
+        double humidityPercent = 45.0,
+        double pressureHPa = 1013.25
+    ) =>
         new(
-            DateTimeOffset.UtcNow,
+            observedAtUtc ?? DateTimeOffset.UtcNow,
             temperatureC,
-            45.0,
-            1013.25,
+            humidityPercent,
+            pressureHPa,
             50000,
             ReadingFieldFlags.Temperature
                 | ReadingFieldFlags.Humidity

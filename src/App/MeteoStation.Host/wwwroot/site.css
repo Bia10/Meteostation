@@ -29,6 +29,9 @@
     --danger-bg: rgba(248, 113, 113, 0.12);
     --info: #60a5fa;
     --info-bg: rgba(96, 165, 250, 0.12);
+    --badge-bg: rgba(148, 163, 184, 0.08);
+    --badge-border: rgba(148, 163, 184, 0.24);
+    --badge-height: 1.55rem;
 
     color-scheme: dark;
     font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -118,11 +121,63 @@ a:hover {
     text-decoration: none;
 }
 
-body.text-glow-disabled .site-brand,
-body.text-glow-disabled .card strong {
+body.text-glow-enabled :is(
+    .site-brand,
+    .page-header h1,
+    .card strong,
+    .dashboard-command-card strong,
+    .station-list-overview strong,
+    .status-overview-card strong,
+    .topology-host-card h2,
+    .topology-adapter h3,
+    .topology-summary-card strong,
+    .station-card h2,
+    .station-identity h1,
+    .station-chart-card h3,
+    .station-card-vitals strong,
+    .vital-card strong,
+    .relationship-card strong,
+    .reading-sample strong
+) {
+    background: linear-gradient(135deg, #ffffff 0%, #dbeafe 34%, #67e8f9 68%, #a7f3d0 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: var(--text-primary);
+    text-shadow:
+        0 0 12px rgba(103, 232, 249, 0.22),
+        0 0 28px rgba(96, 165, 250, 0.16);
+}
+
+body.text-glow-enabled .site-brand {
+    filter: drop-shadow(0 0 12px rgba(96, 165, 250, 0.22));
+}
+
+body.text-glow-disabled :is(
+    .site-brand,
+    .page-header h1,
+    .card strong,
+    .dashboard-command-card strong,
+    .station-list-overview strong,
+    .status-overview-card strong,
+    .topology-host-card h2,
+    .topology-adapter h3,
+    .topology-summary-card strong,
+    .station-card h2,
+    .station-identity h1,
+    .station-chart-card h3,
+    .station-card-vitals strong,
+    .vital-card strong,
+    .relationship-card strong,
+    .reading-sample strong
+) {
     background: none;
     color: var(--text-primary);
     -webkit-text-fill-color: currentColor;
+    text-shadow: none;
+}
+
+body.text-glow-disabled .site-brand {
+    filter: none;
 }
 
 nav {
@@ -217,11 +272,24 @@ h3 {
 .dashboard-command-card,
 .station-list-overview article,
 .status-overview-card {
+    position: relative;
+    overflow: hidden;
     min-width: 0;
     padding: 0.9rem 1rem;
-    border: 1px solid var(--card-border);
+    border: 1px solid rgba(148, 163, 184, 0.22);
     border-radius: 0.5rem;
-    background: rgba(255, 255, 255, 0.04);
+    background: rgba(17, 20, 24, 0.86);
+    color: var(--text-primary);
+}
+
+.dashboard-command-card::before,
+.station-list-overview article::before,
+.status-overview-card::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 0.25rem;
+    background: rgba(148, 163, 184, 0.8);
 }
 
 .dashboard-command-card span,
@@ -257,29 +325,43 @@ h3 {
 .dashboard-command-card-good,
 .station-list-overview-good,
 .status-overview-card-good {
-    border-color: rgba(52, 211, 153, 0.26);
-    background: rgba(52, 211, 153, 0.075);
+    border-color: rgba(148, 163, 184, 0.22) !important;
+    background: rgba(17, 20, 24, 0.86);
+}
+
+.dashboard-command-card-good::before,
+.station-list-overview-good::before,
+.status-overview-card-good::before {
+    background: var(--success);
 }
 
 .dashboard-command-card-info,
 .status-overview-card-info {
-    border-color: rgba(96, 165, 250, 0.28);
-    background: rgba(96, 165, 250, 0.075);
+    border-color: rgba(148, 163, 184, 0.22) !important;
+    background: rgba(17, 20, 24, 0.86);
+}
+
+.dashboard-command-card-info::before,
+.status-overview-card-info::before {
+    background: var(--info);
 }
 
 .dashboard-command-card-warn,
 .station-list-overview-warn,
 .status-overview-card-warn {
-    border-color: rgba(251, 191, 36, 0.3);
-    background: rgba(251, 191, 36, 0.08);
+    border-color: rgba(148, 163, 184, 0.22) !important;
+    background: rgba(17, 20, 24, 0.86);
 }
 
-.station-list-overview {
-    max-width: 52rem;
+.dashboard-command-card-warn::before,
+.station-list-overview-warn::before,
+.status-overview-card-warn::before {
+    background: var(--warning);
 }
 
 .station-list-overview-primary {
-    border-color: rgba(94, 234, 212, 0.26) !important;
+    border-color: rgba(148, 163, 184, 0.22);
+    background: rgba(17, 20, 24, 0.86);
 }
 
 .topology-overview {
@@ -1239,17 +1321,18 @@ tbody tr:hover td {
     align-items: flex-start;
     justify-content: space-between;
     gap: 1rem;
+    margin-bottom: 2rem;
 }
 
 .settings-notice,
 .settings-errors {
     margin: 0;
-    padding: 0.75rem 0.9rem;
-    border: 1px solid rgba(52, 211, 153, 0.28);
+    padding: 0.65rem 0.85rem;
+    border: 1px solid rgba(94, 234, 212, 0.26);
     border-radius: 0.5rem;
-    background: var(--success-bg);
-    color: var(--success);
-    font-size: 0.88rem;
+    background: rgba(94, 234, 212, 0.08);
+    color: var(--mint);
+    font-size: 0.84rem;
     font-weight: 800;
 }
 
@@ -1269,108 +1352,171 @@ tbody tr:hover td {
 
 .settings-form {
     display: grid;
-    gap: 1rem;
+    gap: 0.9rem;
+    max-width: 90rem;
 }
 
 .settings-section {
+    display: grid;
+    gap: 1rem;
     padding: 1rem;
-    border: 1px solid var(--card-border);
+    border: 1px solid rgba(148, 163, 184, 0.18);
     border-radius: 0.5rem;
-    background: var(--panel-bg);
+    background: rgba(17, 20, 24, 0.86);
 }
 
 .settings-section h2 {
-    margin-bottom: 1rem;
+    margin: 0;
     font-size: 1.1rem;
+    line-height: 1.2;
 }
 
 .settings-grid,
 .settings-adapter-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-    gap: 0.85rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15.5rem), 1fr));
+    gap: 0.8rem;
+    align-items: end;
 }
 
 .settings-adapter-grid {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
 }
 
 .settings-adapter {
     min-width: 0;
     margin: 0;
     padding: 0.9rem;
-    border: 1px solid var(--card-border);
+    border: 1px solid rgba(148, 163, 184, 0.18);
     border-radius: 0.5rem;
-    background: rgba(0, 0, 0, 0.13);
+    background: rgba(7, 9, 12, 0.34);
 }
 
 .settings-adapter legend {
-    padding: 0 0.25rem;
+    padding: 0 0.35rem;
+    color: var(--text-primary);
+    font-size: 0.9rem;
     font-weight: 800;
 }
 
 .settings-adapter p {
-    margin: 0 0 0.75rem;
+    display: inline-flex;
+    margin: 0 0 0.85rem;
+    padding: 0.2rem 0.55rem;
+    border: 1px solid var(--badge-border);
+    border-radius: 999px;
+    background: var(--badge-bg);
     color: var(--text-secondary);
     overflow-wrap: anywhere;
-    font-size: 0.82rem;
-    font-weight: 700;
+    font-size: 0.78rem;
+    font-weight: 800;
 }
 
 .settings-field {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.35rem 0.5rem;
-    align-items: center;
+    gap: 0.38rem;
+    align-items: start;
     min-width: 0;
 }
 
 .settings-field + .settings-field {
-    margin-top: 0.8rem;
+    margin-top: 0.75rem;
 }
 
 .settings-field span {
-    grid-column: 1 / -1;
     color: var(--text-secondary);
-    font-size: 0.76rem;
+    font-size: 0.74rem;
     font-weight: 800;
     text-transform: uppercase;
+}
+
+.settings-control {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+    min-width: 0;
+    min-height: 2.55rem;
+    overflow: hidden;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 0.5rem;
+    background: rgba(4, 6, 10, 0.38);
+}
+
+.settings-control.has-unit {
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.settings-control:focus-within {
+    border-color: rgba(94, 234, 212, 0.38);
+    box-shadow: 0 0 0 2px rgba(94, 234, 212, 0.1);
 }
 
 .settings-field input,
 .settings-field select {
     width: 100%;
-    min-height: 2.45rem;
-    border: 1px solid var(--card-border);
-    border-radius: 0.45rem;
-    background: rgba(0, 0, 0, 0.25);
+    min-height: 2.55rem;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
     color: var(--text-primary);
     font: inherit;
     font-size: 0.9rem;
-    padding: 0.48rem 0.65rem;
+    padding: 0.52rem 0.72rem;
+    outline: none;
 }
 
-.settings-field small {
+.settings-field select {
+    color-scheme: dark;
+    cursor: pointer;
+}
+
+.settings-field select option {
+    background-color: #0b0f14;
+    color: var(--text-primary);
+}
+
+.settings-field select option:checked {
+    background-color: #16313a;
+    color: #f8fafc;
+}
+
+.settings-field select option:hover,
+.settings-field select option:focus {
+    background-color: #1e3a4a;
+    color: #f8fafc;
+}
+
+.settings-control small {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.8rem;
+    padding: 0 0.7rem;
+    border-left: 1px solid rgba(148, 163, 184, 0.14);
+    background: rgba(148, 163, 184, 0.07);
     color: var(--text-secondary);
-    font-size: 0.78rem;
+    font-size: 0.74rem;
     font-weight: 800;
+    white-space: nowrap;
 }
 
 .settings-check {
+    display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     align-content: center;
-    min-height: 4.2rem;
-    padding: 0.5rem 0.65rem;
-    border: 1px solid var(--card-border);
-    border-radius: 0.45rem;
-    background: rgba(0, 0, 0, 0.18);
+    min-height: 4.7rem;
+    padding: 0.75rem 0.85rem;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 0.5rem;
+    background: rgba(4, 6, 10, 0.34);
 }
 
 .settings-check input {
     grid-row: 1 / span 2;
-    width: 1.1rem;
-    min-height: 1.1rem;
-    accent-color: var(--accent);
+    width: 1.15rem;
+    min-height: 1.15rem;
+    margin: 0.1rem 0.15rem 0 0;
+    accent-color: var(--mint);
 }
 
 .settings-check span {
@@ -1379,24 +1525,27 @@ tbody tr:hover td {
 
 .settings-check small {
     grid-column: 2;
+    color: var(--text-secondary);
+    font-size: 0.78rem;
+    font-weight: 700;
 }
 
 .settings-actions {
     display: flex;
-    gap: 0.7rem;
+    gap: 0.65rem;
     flex-wrap: wrap;
-    padding: 1rem;
-    border: 1px solid var(--card-border);
+    padding: 0.9rem 1rem;
+    border: 1px solid rgba(148, 163, 184, 0.18);
     border-radius: 0.5rem;
-    background: rgba(255, 255, 255, 0.035);
+    background: rgba(17, 20, 24, 0.86);
 }
 
 .settings-actions button {
     min-height: 2.55rem;
-    padding: 0.55rem 1rem;
-    border: 1px solid rgba(94, 234, 212, 0.38);
-    border-radius: 0.45rem;
-    background: rgba(94, 234, 212, 0.14);
+    padding: 0.55rem 1.05rem;
+    border: 1px solid rgba(94, 234, 212, 0.34);
+    border-radius: 0.5rem;
+    background: rgba(94, 234, 212, 0.11);
     color: var(--mint);
     font: inherit;
     font-weight: 800;
@@ -1404,13 +1553,13 @@ tbody tr:hover td {
 }
 
 .settings-actions button:hover {
-    background: rgba(94, 234, 212, 0.2);
+    background: rgba(94, 234, 212, 0.16);
     color: var(--text-primary);
 }
 
 .settings-actions button.secondary {
-    border-color: var(--card-border);
-    background: rgba(255, 255, 255, 0.045);
+    border-color: rgba(148, 163, 184, 0.16);
+    background: rgba(148, 163, 184, 0.07);
     color: var(--text-secondary);
 }
 
@@ -1742,22 +1891,26 @@ tbody tr:hover td {
 .station-chip {
     display: inline-flex;
     align-items: center;
-    min-height: 2.15rem;
-    padding: 0.45rem 0.7rem;
-    border: 1px solid var(--card-border);
+    justify-content: center;
+    min-height: var(--badge-height);
+    padding: 0.18rem 0.58rem;
+    border: 1px solid var(--badge-border);
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.045);
+    background: var(--badge-bg);
     color: var(--text-secondary);
     text-decoration: none;
-    font-size: 0.78rem;
+    font-size: 0.72rem;
     font-weight: 800;
+    line-height: 1;
+    letter-spacing: 0;
+    white-space: nowrap;
 }
 
 .station-chip:hover,
 .station-chip.is-active {
-    border-color: rgba(251, 191, 36, 0.42);
-    background: rgba(251, 191, 36, 0.11);
-    color: var(--amber);
+    border-color: rgba(94, 234, 212, 0.34);
+    background: rgba(94, 234, 212, 0.12);
+    color: var(--accent);
 }
 
 .chart-scale-controls,
@@ -1983,12 +2136,26 @@ tbody tr:hover td {
 }
 
 .failure-table {
-    min-width: 76rem;
+    min-width: 88rem;
+    table-layout: auto;
+    background: var(--card-bg);
 }
 
+.failure-table th,
 .failure-table td,
 .failure-table thead th {
     text-align: left !important;
+    vertical-align: top;
+}
+
+.failure-table th:nth-child(3),
+.failure-table td:nth-child(3) {
+    min-width: 18rem;
+}
+
+.failure-table th:nth-child(6),
+.failure-table td:nth-child(6) {
+    min-width: 24rem;
 }
 
 .failure-table a {
@@ -2001,9 +2168,11 @@ tbody tr:hover td {
 }
 
 .failure-message-cell {
-    max-width: 28rem;
+    max-width: 34rem;
     white-space: normal !important;
-    overflow-wrap: anywhere;
+    word-break: normal;
+    overflow-wrap: break-word;
+    line-height: 1.45;
 }
 
 .analytics-grid,
@@ -2397,6 +2566,111 @@ tbody tr:hover td {
     }
 }
 
+body :is(
+    .severity-badge,
+    .quality-badge,
+    .sensor-state,
+    .station-status,
+    .topology-state,
+    .topology-reconnect-state,
+    .topology-sensor header > span,
+    .status-error-cell > span
+) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--badge-height);
+    padding: 0.18rem 0.58rem;
+    border: 1px solid var(--badge-border);
+    border-left-width: 1px !important;
+    border-radius: 999px;
+    background: var(--badge-bg);
+    color: var(--text-secondary);
+    font-size: 0.72rem;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: 0;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+body :is(.quality-badge, .severity-badge, .sensor-state) {
+    min-width: 4.1rem;
+}
+
+body :is(
+    .quality-badge.quality-good,
+    .sensor-state.is-reporting,
+    .sensor-state.is-healthy,
+    .station-status.is-reporting,
+    .topology-sensor.is-reporting header > span,
+    .topology-reconnect-state.is-succeeded
+),
+body .is-connected .topology-state {
+    border-color: rgba(52, 211, 153, 0.32);
+    background: var(--success-bg);
+    color: var(--success);
+}
+
+body :is(
+    .severity-info,
+    .quality-badge.quality-warmup,
+    .sensor-state.is-warmup,
+    .station-status.is-warmup,
+    .topology-sensor.is-warmup header > span,
+    .topology-reconnect-state.is-pending
+) {
+    border-color: rgba(96, 165, 250, 0.32);
+    background: var(--info-bg);
+    color: var(--info);
+}
+
+body :is(
+    .severity-warning,
+    .quality-badge.quality-warn,
+    .quality-badge.quality-partial,
+    .quality-badge.quality-suspicious,
+    .sensor-state.is-degraded,
+    .sensor-state.is-stale,
+    .station-status.is-stale,
+    .station-status.is-degraded,
+    .station-status.is-suspicious,
+    .topology-sensor.is-degraded header > span,
+    .topology-sensor.is-stale header > span
+),
+body .is-offline .topology-state {
+    border-color: rgba(251, 191, 36, 0.34);
+    background: var(--warning-bg);
+    color: var(--warning);
+}
+
+body :is(
+    .severity-critical,
+    .quality-badge.quality-bad,
+    .quality-badge.quality-failed,
+    .sensor-state.is-offline,
+    .sensor-state.is-missing,
+    .station-status.is-offline,
+    .station-status.is-missing,
+    .topology-sensor.is-offline header > span,
+    .topology-sensor.is-missing header > span,
+    .topology-reconnect-state.is-failed
+) {
+    border-color: rgba(248, 113, 113, 0.34);
+    background: var(--danger-bg);
+    color: var(--danger);
+}
+
+body :is(
+    .quality-badge.quality-unknown,
+    .sensor-state.is-unknown,
+    .station-status.is-unknown
+) {
+    border-color: rgba(148, 163, 184, 0.28);
+    background: rgba(148, 163, 184, 0.08);
+    color: var(--text-secondary);
+}
+
 .site-footer {
     padding: 2rem;
     border-top: 1px solid var(--card-border);
@@ -2444,7 +2718,7 @@ tbody tr:hover td {
 .live-dashboard-snapshot .dashboard-command-card-good,
 .live-dashboard-snapshot .station-list-overview-good,
 .live-dashboard-snapshot .status-overview-card-good {
-    border-color: rgba(52, 211, 153, 0.28);
+    border-color: rgba(148, 163, 184, 0.22) !important;
     background: rgba(17, 20, 24, 0.86);
 }
 
@@ -2454,7 +2728,7 @@ tbody tr:hover td {
 
 .live-dashboard-snapshot .dashboard-command-card-info,
 .live-dashboard-snapshot .status-overview-card-info {
-    border-color: rgba(96, 165, 250, 0.3);
+    border-color: rgba(148, 163, 184, 0.22) !important;
     background: rgba(17, 20, 24, 0.86);
 }
 
@@ -2465,7 +2739,7 @@ tbody tr:hover td {
 .live-dashboard-snapshot .dashboard-command-card-warn,
 .live-dashboard-snapshot .station-list-overview-warn,
 .live-dashboard-snapshot .status-overview-card-warn {
-    border-color: rgba(251, 191, 36, 0.32);
+    border-color: rgba(148, 163, 184, 0.22) !important;
     background: rgba(17, 20, 24, 0.86);
 }
 
@@ -2511,27 +2785,30 @@ tbody tr:hover td {
 .live-frame-body .reading-sample,
 .live-frame-body .relationship-card,
 .live-frame-body .analytics-card {
-    background: rgba(17, 20, 24, 0.78);
-    border-color: rgba(148, 163, 184, 0.2);
+    background: rgba(17, 20, 24, 0.86);
+    border-color: rgba(148, 163, 184, 0.22);
     box-shadow: none;
 }
 
-.live-frame-body .station-list-overview-primary,
 .live-frame-body .dashboard-command-card-info,
 .live-frame-body .status-overview-card-info {
-    border-color: rgba(94, 234, 212, 0.34) !important;
+    border-color: rgba(148, 163, 184, 0.22) !important;
+}
+
+.live-frame-body .station-list-overview-primary {
+    border-color: rgba(148, 163, 184, 0.22) !important;
 }
 
 .live-frame-body .dashboard-command-card-good,
 .live-frame-body .station-list-overview-good,
 .live-frame-body .status-overview-card-good {
-    border-color: rgba(52, 211, 153, 0.3);
+    border-color: rgba(148, 163, 184, 0.22) !important;
 }
 
 .live-frame-body .dashboard-command-card-warn,
 .live-frame-body .station-list-overview-warn,
 .live-frame-body .status-overview-card-warn {
-    border-color: rgba(251, 191, 36, 0.32);
+    border-color: rgba(148, 163, 184, 0.22) !important;
 }
 
 .live-frame-body .station-detail-card {

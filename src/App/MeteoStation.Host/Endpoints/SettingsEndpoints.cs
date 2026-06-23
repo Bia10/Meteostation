@@ -1,5 +1,5 @@
 ﻿using System.Globalization;
-using MeteoStation.Abstractions.Acquisition;
+using MeteoStation.Acquisition;
 using MeteoStation.Configuration;
 using MeteoStation.Host.Slices;
 using MeteoStation.Host.UiModels;
@@ -14,16 +14,23 @@ public static class SettingsEndpoints
     {
         endpoints.MapGet(
             "/settings",
-            async (IMeteoStationSettings settings, HttpContext context, CancellationToken ct) =>
+            async (
+                MeteoStationOptions startupOptions,
+                IMeteoStationSettings settings,
+                AdapterFleetService fleet,
+                HttpContext context,
+                CancellationToken ct
+            ) =>
             {
                 await settings.InitializeAsync(ct);
+                var editableSettings = CreateEditableSettings(settings.Current, startupOptions, fleet);
                 context.Response.ContentType = "text/html; charset=utf-8";
                 await Settings
                     .Create(
                         new SettingsView(
                             DateTimeOffset.UtcNow,
-                            settings.Current,
-                            settings.Current.Adapters,
+                            editableSettings,
+                            editableSettings.Adapters,
                             SupportedI2cRatesKHz,
                             ReadNotice(context.Request.Query["status"]),
                             [],
@@ -39,7 +46,7 @@ public static class SettingsEndpoints
             async (
                 MeteoStationOptions startupOptions,
                 IMeteoStationSettings settings,
-                IAdapterFleetCoordinator fleet,
+                AdapterFleetService fleet,
                 HttpContext context,
                 CancellationToken ct
             ) =>
@@ -50,7 +57,7 @@ public static class SettingsEndpoints
                 }
 
                 await settings.InitializeAsync(ct);
-                var previous = settings.Current;
+                var previous = CreateEditableSettings(settings.Current, startupOptions, fleet);
                 var form = await context.Request.ReadFormAsync(ct);
                 string command = ReadString(form, "command");
 
@@ -79,13 +86,13 @@ public static class SettingsEndpoints
                     return;
                 }
 
-                var previousEffective = previous.ApplyTo(startupOptions);
-                var nextEffective = next.ApplyTo(startupOptions);
+                var previousReconnectOptions = previous.ApplyTo(startupOptions);
+                var nextReconnectOptions = next.ApplyTo(startupOptions);
 
                 await settings.ApplyAsync(next, ct);
 
                 int restarted = 0;
-                foreach (string serial in GetChangedAdapterSerials(previousEffective, nextEffective))
+                foreach (string serial in GetChangedAdapterSerials(previousReconnectOptions, nextReconnectOptions))
                 {
                     if (fleet.RequestAdapterReconnect(serial))
                     {
@@ -101,6 +108,41 @@ public static class SettingsEndpoints
         );
 
         return endpoints;
+    }
+
+    private static MeteoStationRuntimeSettings CreateEditableSettings(
+        MeteoStationRuntimeSettings current,
+        MeteoStationOptions startupOptions,
+        AdapterFleetService fleet
+    )
+    {
+        var effectiveOptions = fleet.GetEffectiveOptions(current.ApplyTo(startupOptions));
+        var editableSettings = current.Clone();
+        editableSettings.Adapters = ToRuntimeAdapters(effectiveOptions.Adapters);
+        return editableSettings;
+    }
+
+    private static RuntimeAdapterSettings[] ToRuntimeAdapters(AdapterOptions[] adapters)
+    {
+        if (adapters.Length == 0)
+        {
+            return [];
+        }
+
+        var runtimeAdapters = new RuntimeAdapterSettings[adapters.Length];
+        for (int adapterIndex = 0; adapterIndex < adapters.Length; adapterIndex++)
+        {
+            var adapter = adapters[adapterIndex];
+            runtimeAdapters[adapterIndex] = new RuntimeAdapterSettings
+            {
+                Name = adapter.Name,
+                Serial = adapter.Serial,
+                I2cFrequencyKHz = adapter.I2cFrequencyKHz,
+                PeriodMs = adapter.PeriodMs,
+            };
+        }
+
+        return runtimeAdapters;
     }
 
     private static MeteoStationRuntimeSettings ReadSettings(
@@ -158,7 +200,7 @@ public static class SettingsEndpoints
         return settings;
     }
 
-    private static IEnumerable<string> GetChangedAdapterSerials(MeteoStationOptions previous, MeteoStationOptions next)
+    internal static IEnumerable<string> GetChangedAdapterSerials(MeteoStationOptions previous, MeteoStationOptions next)
     {
         bool restartAllAdapters = previous.Acquisition.WarmupSeconds != next.Acquisition.WarmupSeconds;
         Dictionary<string, AdapterOptions> nextBySerial = new(StringComparer.OrdinalIgnoreCase);
@@ -172,8 +214,14 @@ public static class SettingsEndpoints
 
         foreach (var adapter in previous.Adapters)
         {
+            if (string.IsNullOrWhiteSpace(adapter.Serial))
+            {
+                continue;
+            }
+
             if (!nextBySerial.TryGetValue(adapter.Serial, out var updated))
             {
+                yield return adapter.Serial;
                 continue;
             }
 

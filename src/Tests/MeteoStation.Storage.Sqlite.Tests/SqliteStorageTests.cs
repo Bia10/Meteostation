@@ -700,6 +700,118 @@ CREATE TABLE weather_readings (
     }
 
     [Test]
+    public async Task Settings_ShouldPersistDiscoveredAdapterRuntimeValues_WhenStartupAdaptersAreEmpty(
+        CancellationToken cancellationToken
+    )
+    {
+        await _initializer.InitializeAsync(cancellationToken);
+        var startupOptions = Options.Create(
+            new MeteoStationOptions
+            {
+                Acquisition = new AcquisitionOptions { AutoDiscoverHardware = true },
+                Rules = new RuleOptions { FrostWarningC = 1.0, HighHumidityPercent = 70.0 },
+                Ui = new UiOptions
+                {
+                    StatusSnapshotSeconds = 5,
+                    ChartSnapshotSeconds = 1,
+                    TextGlowEnabled = true,
+                },
+                Adapters = [],
+            }
+        );
+        var settings = new SqliteMeteoStationSettings(_factory, _initializer, startupOptions);
+
+        await settings.ApplyAsync(
+            new MeteoStationRuntimeSettings
+            {
+                Acquisition = new AcquisitionOptions { AutoDiscoverHardware = true },
+                Rules = new RuleOptions { FrostWarningC = 3.5, HighHumidityPercent = 82.0 },
+                Ui = new UiOptions
+                {
+                    StatusSnapshotSeconds = 2,
+                    ChartSnapshotSeconds = 1,
+                    TextGlowEnabled = false,
+                },
+                Adapters =
+                [
+                    new RuntimeAdapterSettings
+                    {
+                        Name = "FT232H FTA1",
+                        Serial = "FTA1",
+                        I2cFrequencyKHz = 400,
+                        PeriodMs = 1_500,
+                    },
+                ],
+            },
+            cancellationToken
+        );
+
+        var reloadedSettings = new SqliteMeteoStationSettings(_factory, _initializer, startupOptions);
+        await reloadedSettings.InitializeAsync(cancellationToken);
+        var current = reloadedSettings.Current;
+
+        await Assert.That(current.Adapters).Count().IsEqualTo(1);
+        await Assert.That(current.Adapters[0].Name).IsEqualTo("FT232H FTA1");
+        await Assert.That(current.Adapters[0].Serial).IsEqualTo("FTA1");
+        await Assert.That(current.Adapters[0].I2cFrequencyKHz).IsEqualTo<uint?>(400);
+        await Assert.That(current.Adapters[0].PeriodMs).IsEqualTo<int?>(1_500);
+    }
+
+    [Test]
+    public async Task Settings_ShouldUsePersistedAutoDiscoveryFlag_WhenNormalizingRuntimeAdapters(
+        CancellationToken cancellationToken
+    )
+    {
+        await _initializer.InitializeAsync(cancellationToken);
+        var startupOptions = Options.Create(
+            new MeteoStationOptions
+            {
+                Acquisition = new AcquisitionOptions { AutoDiscoverHardware = false },
+                Rules = new RuleOptions { FrostWarningC = 1.0, HighHumidityPercent = 70.0 },
+                Ui = new UiOptions
+                {
+                    StatusSnapshotSeconds = 5,
+                    ChartSnapshotSeconds = 1,
+                    TextGlowEnabled = true,
+                },
+                Adapters = [],
+            }
+        );
+        var settings = new SqliteMeteoStationSettings(_factory, _initializer, startupOptions);
+
+        await settings.ApplyAsync(
+            new MeteoStationRuntimeSettings
+            {
+                Acquisition = new AcquisitionOptions { AutoDiscoverHardware = true },
+                Rules = new RuleOptions { FrostWarningC = 3.5, HighHumidityPercent = 82.0 },
+                Ui = new UiOptions
+                {
+                    StatusSnapshotSeconds = 2,
+                    ChartSnapshotSeconds = 1,
+                    TextGlowEnabled = false,
+                },
+                Adapters =
+                [
+                    new RuntimeAdapterSettings
+                    {
+                        Name = "FT232H FTA1",
+                        Serial = "FTA1",
+                        I2cFrequencyKHz = 400,
+                        PeriodMs = 1_500,
+                    },
+                ],
+            },
+            cancellationToken
+        );
+
+        var current = settings.Current;
+
+        await Assert.That(current.Acquisition.AutoDiscoverHardware).IsTrue();
+        await Assert.That(current.Adapters).Count().IsEqualTo(1);
+        await Assert.That(current.Adapters[0].Serial).IsEqualTo("FTA1");
+    }
+
+    [Test]
     public async Task Settings_LoadAsync_ShouldInitializeStoreOnFirstUse(CancellationToken cancellationToken)
     {
         var startupOptions = Options.Create(

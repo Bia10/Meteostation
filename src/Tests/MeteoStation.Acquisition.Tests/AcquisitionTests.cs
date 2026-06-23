@@ -805,6 +805,43 @@ public class AcquisitionTests
     }
 
     [Test]
+    public async Task AutoDiscovery_ShouldDropRuntimeOnlyAdapterOverride_WhenAdapterIsOffline(
+        CancellationToken cancellationToken
+    )
+    {
+        var hardwareProvider = new FakeHardwareProvider();
+        var sensorFactory = new FakeSensorFactory();
+        var discovery = new AdapterAutoDiscovery(
+            hardwareProvider,
+            sensorFactory,
+            NullLogger<AdapterAutoDiscovery>.Instance
+        );
+        var options = new MeteoStationOptions
+        {
+            Adapters =
+            [
+                new AdapterOptions
+                {
+                    Name = "FT232H FTA1",
+                    Serial = "FTA1",
+                    I2cFrequencyKHz = 400,
+                    PeriodMs = 1_500,
+                    Sensors = [],
+                },
+            ],
+        };
+
+        var effectiveOptions = await discovery.UpdateAndApplyAsync(
+            options,
+            hardwareProvider.GetConnectedAdapters(),
+            Array.Empty<string>(),
+            cancellationToken
+        );
+
+        await Assert.That(effectiveOptions.Adapters).IsEmpty();
+    }
+
+    [Test]
     public async Task AdapterConcurrencyLimiter_ShouldQueueUntilLeaseIsReleased(CancellationToken cancellationToken)
     {
         using var limiter = new AdapterConcurrencyLimiter(1);

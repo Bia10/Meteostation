@@ -45,9 +45,9 @@
             <label class="chart-scale-input">
                 <span>Unit</span>
                 <select name="timeUnit">
-                    <option value="m" selected='@(timeUnitValue == "m")'>Minutes</option>
-                    <option value="h" selected='@(timeUnitValue == "h")'>Hours</option>
-                    <option value="d" selected='@(timeUnitValue == "d")'>Days</option>
+                    <option value="m" @Selected(timeUnitValue == "m")>Minutes</option>
+                    <option value="h" @Selected(timeUnitValue == "h")>Hours</option>
+                    <option value="d" @Selected(timeUnitValue == "d")>Days</option>
                 </select>
             </label>
             <button class="@TimeScaleButtonClass(Model)" type="submit">Apply Time</button>
@@ -77,6 +77,8 @@
 
 @functions {
     public LayoutView LayoutModel => new("Station detail", Model.GeneratedAtUtc, 0, "/stations", Model.TextGlowEnabled);
+
+    private static string Selected(bool selected) => selected ? "selected" : string.Empty;
 
     private static string TimeScaleButtonClass(StationDetailShellView view) =>
         view.RangeQuery == "custom" ? "station-chip chart-scale-submit is-active" : "station-chip chart-scale-submit";

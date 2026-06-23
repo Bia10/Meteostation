@@ -14,31 +14,31 @@
     <div class="filter-field">
         <label for="history-range">Range</label>
         <select id="history-range" name="range">
-            <option value="1h" selected="@(Model.Range == "1h")">1 hour</option>
-            <option value="1d" selected="@(Model.Range == "1d")">1 day</option>
-            <option value="7d" selected="@(Model.Range == "7d")">7 days</option>
+            <option value="1h" @Selected(Model.Range == "1h")>1 hour</option>
+            <option value="1d" @Selected(Model.Range == "1d")>1 day</option>
+            <option value="7d" @Selected(Model.Range == "7d")>7 days</option>
         </select>
     </div>
     <div class="filter-field">
         <label for="history-count">Count</label>
         <select id="history-count" name="count">
-            <option value="10" selected="@(Model.Count == 10)">10</option>
-            <option value="25" selected="@(Model.Count == 25)">25</option>
-            <option value="50" selected="@(Model.Count == 50)">50</option>
-            <option value="100" selected="@(Model.Count == 100)">100</option>
-            <option value="250" selected="@(Model.Count == 250)">250</option>
-            <option value="500" selected="@(Model.Count == 500)">500</option>
+            <option value="10" @Selected(Model.Count == 10)>10</option>
+            <option value="25" @Selected(Model.Count == 25)>25</option>
+            <option value="50" @Selected(Model.Count == 50)>50</option>
+            <option value="100" @Selected(Model.Count == 100)>100</option>
+            <option value="250" @Selected(Model.Count == 250)>250</option>
+            <option value="500" @Selected(Model.Count == 500)>500</option>
         </select>
     </div>
     <div class="filter-field">
         <label for="history-quality">Quality</label>
         <select id="history-quality" name="quality">
-            <option value="all" selected="@IsQuality("all")">All</option>
-            <option value="Good" selected="@IsQuality("Good")">Good</option>
-            <option value="Warmup" selected="@IsQuality("Warmup")">Warmup</option>
-            <option value="Partial" selected="@IsQuality("Partial")">Partial</option>
-            <option value="Suspicious" selected="@IsQuality("Suspicious")">Suspicious</option>
-            <option value="Failed" selected="@IsQuality("Failed")">Failed</option>
+            <option value="all" @Selected(IsQuality("all"))>All</option>
+            <option value="Good" @Selected(IsQuality("Good"))>Good</option>
+            <option value="Warmup" @Selected(IsQuality("Warmup"))>Warmup</option>
+            <option value="Partial" @Selected(IsQuality("Partial"))>Partial</option>
+            <option value="Suspicious" @Selected(IsQuality("Suspicious"))>Suspicious</option>
+            <option value="Failed" @Selected(IsQuality("Failed"))>Failed</option>
         </select>
     </div>
     <fieldset class="value-filter-group">
@@ -128,6 +128,8 @@
 @(await RenderPartialAsync<ReadingTable, StationLatestView[]>(Model.Readings))
 @functions {
     public LayoutView LayoutModel => new("History", Model.GeneratedAtUtc, 0, "/history", Model.TextGlowEnabled);
+
+    private static string Selected(bool selected) => selected ? "selected" : string.Empty;
 
     private bool IsQuality(string quality) => string.Equals(Model.Quality, quality, StringComparison.OrdinalIgnoreCase);
 

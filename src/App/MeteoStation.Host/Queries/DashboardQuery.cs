@@ -64,10 +64,11 @@ public static class DashboardQuery
             var runtimeStatus = fleet.GetAdapterRuntimeStatus(adapter.Serial);
             var reconnectStatus = fleet.GetAdapterReconnectStatus(adapter.Serial);
             bool hasReportingSensor = false;
+            int effectivePeriodMs = GetEffectivePeriodMs(options, adapter);
 
             configuredSensors += adapter.Sensors.Length;
             var sensorViews = new DashboardSensorView[adapter.Sensors.Length];
-            TimeSpan freshnessWindow = GetFreshnessWindow(options, adapter);
+            TimeSpan freshnessWindow = GetFreshnessWindow(options, effectivePeriodMs);
             for (int sensorIndex = 0; sensorIndex < adapter.Sensors.Length; sensorIndex++)
             {
                 var sensor = adapter.Sensors[sensorIndex];
@@ -152,6 +153,7 @@ public static class DashboardQuery
                 adapter.I2cFrequencyKHz,
                 runtimeStatus.ActiveI2cFrequencyKHz,
                 adapter.PeriodMs,
+                effectivePeriodMs,
                 sensorViews
             );
         }
@@ -219,9 +221,11 @@ public static class DashboardQuery
         return ("unknown", "Unknown", null);
     }
 
-    private static TimeSpan GetFreshnessWindow(MeteoStationOptions options, AdapterOptions adapter)
+    private static int GetEffectivePeriodMs(MeteoStationOptions options, AdapterOptions adapter) =>
+        Math.Max(1, adapter.PeriodMs ?? options.Acquisition.DefaultPeriodMs);
+
+    private static TimeSpan GetFreshnessWindow(MeteoStationOptions options, int periodMs)
     {
-        int periodMs = Math.Max(1, adapter.PeriodMs ?? options.Acquisition.DefaultPeriodMs);
         int multiplier = Math.Max(1, options.Rules.OfflineMultiplier);
         int windowMs = Math.Max(10_000, periodMs * multiplier);
         return TimeSpan.FromMilliseconds(windowMs);

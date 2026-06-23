@@ -147,28 +147,93 @@ ON CONFLICT(key) DO UPDATE SET
     private MeteoStationRuntimeSettings Normalize(MeteoStationRuntimeSettings settings)
     {
         var defaults = MeteoStationRuntimeSettings.FromOptions(_startupOptions);
-
-        var normalizedAdapters = new RuntimeAdapterSettings[defaults.Adapters.Length];
-        for (int adapterIndex = 0; adapterIndex < defaults.Adapters.Length; adapterIndex++)
-        {
-            RuntimeAdapterSettings adapter = defaults.Adapters[adapterIndex];
-            RuntimeAdapterSettings? persisted = FindPersistedAdapter(settings.Adapters, adapter.Serial);
-            normalizedAdapters[adapterIndex] = new RuntimeAdapterSettings
-            {
-                Name = string.IsNullOrWhiteSpace(persisted?.Name) ? adapter.Name : persisted.Name,
-                Serial = adapter.Serial,
-                I2cFrequencyKHz = persisted?.I2cFrequencyKHz ?? adapter.I2cFrequencyKHz,
-                PeriodMs = persisted?.PeriodMs ?? adapter.PeriodMs,
-            };
-        }
+        var acquisition = settings.Acquisition is null
+            ? MeteoStationRuntimeSettings.Clone(defaults.Acquisition)
+            : MeteoStationRuntimeSettings.Clone(settings.Acquisition);
+        var rules = settings.Rules is null
+            ? MeteoStationRuntimeSettings.Clone(defaults.Rules)
+            : MeteoStationRuntimeSettings.Clone(settings.Rules);
+        var ui = settings.Ui is null
+            ? MeteoStationRuntimeSettings.Clone(defaults.Ui)
+            : MeteoStationRuntimeSettings.Clone(settings.Ui);
 
         return new MeteoStationRuntimeSettings
         {
-            Acquisition = settings.Acquisition ?? defaults.Acquisition,
-            Rules = settings.Rules ?? defaults.Rules,
-            Ui = settings.Ui ?? defaults.Ui,
-            Adapters = normalizedAdapters,
+            Acquisition = acquisition,
+            Rules = rules,
+            Ui = ui,
+            Adapters = NormalizeAdapters(defaults.Adapters, settings.Adapters ?? [], acquisition.AutoDiscoverHardware),
         };
+    }
+
+    private static RuntimeAdapterSettings[] NormalizeAdapters(
+        RuntimeAdapterSettings[] defaultAdapters,
+        RuntimeAdapterSettings[] persistedAdapters,
+        bool autoDiscoverHardware
+    )
+    {
+        var normalizedAdapters = new List<RuntimeAdapterSettings>(
+            defaultAdapters.Length + (autoDiscoverHardware ? persistedAdapters.Length : 0)
+        );
+        var normalizedSerials = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        for (int adapterIndex = 0; adapterIndex < defaultAdapters.Length; adapterIndex++)
+        {
+            RuntimeAdapterSettings adapter = defaultAdapters[adapterIndex];
+            RuntimeAdapterSettings? persisted = FindPersistedAdapter(persistedAdapters, adapter.Serial);
+            normalizedAdapters.Add(
+                new RuntimeAdapterSettings
+                {
+                    Name = string.IsNullOrWhiteSpace(persisted?.Name) ? adapter.Name : persisted.Name,
+                    Serial = adapter.Serial,
+                    I2cFrequencyKHz = persisted?.I2cFrequencyKHz ?? adapter.I2cFrequencyKHz,
+                    PeriodMs = persisted?.PeriodMs ?? adapter.PeriodMs,
+                }
+            );
+            if (!string.IsNullOrWhiteSpace(adapter.Serial))
+            {
+                normalizedSerials.Add(adapter.Serial);
+            }
+        }
+
+        if (autoDiscoverHardware)
+        {
+            AddPersistedDiscoveredAdapters(normalizedAdapters, persistedAdapters, normalizedSerials);
+        }
+
+        return [.. normalizedAdapters];
+    }
+
+    private static void AddPersistedDiscoveredAdapters(
+        List<RuntimeAdapterSettings> normalizedAdapters,
+        RuntimeAdapterSettings[] persistedAdapters,
+        HashSet<string> normalizedSerials
+    )
+    {
+        var discoveredAdapters = new List<RuntimeAdapterSettings>();
+        for (int adapterIndex = persistedAdapters.Length - 1; adapterIndex >= 0; adapterIndex--)
+        {
+            var persistedAdapter = persistedAdapters[adapterIndex];
+            if (string.IsNullOrWhiteSpace(persistedAdapter.Serial) || !normalizedSerials.Add(persistedAdapter.Serial))
+            {
+                continue;
+            }
+
+            discoveredAdapters.Add(
+                new RuntimeAdapterSettings
+                {
+                    Name = persistedAdapter.Name,
+                    Serial = persistedAdapter.Serial,
+                    I2cFrequencyKHz = persistedAdapter.I2cFrequencyKHz,
+                    PeriodMs = persistedAdapter.PeriodMs,
+                }
+            );
+        }
+
+        for (int adapterIndex = discoveredAdapters.Count - 1; adapterIndex >= 0; adapterIndex--)
+        {
+            normalizedAdapters.Add(discoveredAdapters[adapterIndex]);
+        }
     }
 
     private static RuntimeAdapterSettings? FindPersistedAdapter(RuntimeAdapterSettings[] adapters, string serial)

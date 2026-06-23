@@ -4,10 +4,14 @@ using System.Net;
 using System.Threading.Channels;
 using MeteoStation.Abstractions.Telemetry;
 using MeteoStation.Pipeline;
+using Microsoft.Extensions.Logging;
 
 namespace MeteoStation.Host.Endpoints;
 
-internal sealed class LiveFrameStreamRenderer(WeatherReadingEventBus readingEvents)
+internal sealed class LiveFrameStreamRenderer(
+    WeatherReadingEventBus readingEvents,
+    ILogger<LiveFrameStreamRenderer> logger
+)
 {
     private const long DomRefreshBudgetBytes = 4L * 1024L * 1024L;
     private const int MinimumDomRefreshSnapshots = 24;
@@ -21,6 +25,7 @@ internal sealed class LiveFrameStreamRenderer(WeatherReadingEventBus readingEven
         int intervalSeconds,
         Func<ProcessedWeatherReading, bool>? shouldRenderOnReading,
         Func<Stream, CancellationToken, ValueTask> renderSnapshotAsync,
+        bool textGlowEnabled = true,
         bool renderOnReadingEvents = true,
         TimeSpan? maximumDomRefreshAge = null
     )
@@ -32,16 +37,29 @@ internal sealed class LiveFrameStreamRenderer(WeatherReadingEventBus readingEven
         TimeSpan effectiveMaximumDomRefreshAge = maximumDomRefreshAge ?? MaximumDomRefreshAge;
         try
         {
+            string refreshPath = BuildCurrentPath(context);
             await using var itemBuffer = new MemoryStream();
-            await RenderStreamItemAsync(itemBuffer, 1, renderSnapshotAsync, cancellationToken);
+            try
+            {
+                await RenderStreamItemAsync(itemBuffer, 1, renderSnapshotAsync, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Initial live stream snapshot rendering failed. Requesting browser refresh.");
+                PrepareWidgetResponse(response);
+                await response.StartAsync(cancellationToken);
+                await WriteFrameStartAsync(response.Body, title, textGlowEnabled, cancellationToken);
+                await WriteFrameEndAsync(response.Body, refreshPath, cancellationToken);
+                return;
+            }
+
             long firstItemBytes = itemBuffer.Length;
             long domBudgetBytes = CalculateDomRefreshBudgetBytes(firstItemBytes);
-            string refreshPath = BuildCurrentPath(context);
             var streamLifetime = Stopwatch.StartNew();
 
             PrepareWidgetResponse(response);
             await response.StartAsync(cancellationToken);
-            await WriteFrameStartAsync(response.Body, title, cancellationToken);
+            await WriteFrameStartAsync(response.Body, title, textGlowEnabled, cancellationToken);
             itemBuffer.Position = 0;
             await itemBuffer.CopyToAsync(response.Body, cancellationToken);
             await response.Body.FlushAsync(cancellationToken);
@@ -63,23 +81,48 @@ internal sealed class LiveFrameStreamRenderer(WeatherReadingEventBus readingEven
                     break;
                 }
 
+                TimeSpan snapshotWait = CalculateSnapshotWait(
+                    interval,
+                    streamLifetime.Elapsed,
+                    effectiveMaximumDomRefreshAge
+                );
                 if (subscription is null)
                 {
-                    await Task.Delay(interval, cancellationToken);
+                    await Task.Delay(snapshotWait, cancellationToken);
                 }
                 else
                 {
                     await WaitForNextSnapshotAsync(
                         subscription.Reader,
-                        interval,
+                        snapshotWait,
                         shouldRenderOnReading,
                         cancellationToken
                     );
                 }
 
+                if (
+                    ShouldRequestDomRefresh(
+                        accumulatedDomBytes,
+                        domBudgetBytes,
+                        streamLifetime.Elapsed,
+                        effectiveMaximumDomRefreshAge
+                    )
+                )
+                {
+                    break;
+                }
+
                 snapshotIndex++;
                 ResetBuffer(itemBuffer);
-                await RenderStreamItemAsync(itemBuffer, snapshotIndex, renderSnapshotAsync, cancellationToken);
+                try
+                {
+                    await RenderStreamItemAsync(itemBuffer, snapshotIndex, renderSnapshotAsync, cancellationToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogWarning(ex, "Live stream snapshot rendering failed. Requesting browser refresh.");
+                    break;
+                }
                 accumulatedDomBytes += itemBuffer.Length;
                 itemBuffer.Position = 0;
                 await itemBuffer.CopyToAsync(response.Body, cancellationToken);
@@ -183,9 +226,15 @@ internal sealed class LiveFrameStreamRenderer(WeatherReadingEventBus readingEven
     private static long CalculateDomRefreshBudgetBytes(long firstItemBytes) =>
         Math.Max(firstItemBytes, 1L) * CalculateDomRefreshSnapshotCount(firstItemBytes);
 
-    private static ValueTask WriteFrameStartAsync(Stream output, string title, CancellationToken cancellationToken)
+    private static ValueTask WriteFrameStartAsync(
+        Stream output,
+        string title,
+        bool textGlowEnabled,
+        CancellationToken cancellationToken
+    )
     {
         string safeTitle = WebUtility.HtmlEncode(title);
+        string bodyClass = textGlowEnabled ? "live-frame-body text-glow-enabled" : "live-frame-body text-glow-disabled";
         return WriteUtf8Async(
             output,
             string.Create(
@@ -198,7 +247,7 @@ internal sealed class LiveFrameStreamRenderer(WeatherReadingEventBus readingEven
                     <title>{{safeTitle}}</title>
                     <base target="_top">
                     <meta name="viewport" content="width=device-width, initial-scale=1">
-                    <link rel="stylesheet" href="/site.css?v=20260620-live-dom">
+                    <link rel="stylesheet" href="/site.css?v=20260623-hypermedia-polish-2">
                     <style>
                     .live-snapshot-stream > .live-stream-item { display: block; }
                     @supports selector(.live-stream-item:has(~ .live-stream-item)) {
@@ -206,7 +255,7 @@ internal sealed class LiveFrameStreamRenderer(WeatherReadingEventBus readingEven
                     }
                     </style>
                 </head>
-                <body class="live-frame-body">
+                <body class="{{bodyClass}}">
                 <iframe class="live-command-frame" name="live-command-sink" title="Command responses" aria-hidden="true" tabindex="-1"></iframe>
                 <main class="live-frame-root">
                 <div class="live-snapshot-stream" aria-live="off">
@@ -259,6 +308,22 @@ internal sealed class LiveFrameStreamRenderer(WeatherReadingEventBus readingEven
         TimeSpan elapsed,
         TimeSpan maximumDomRefreshAge
     ) => accumulatedDomBytes >= domBudgetBytes || elapsed >= maximumDomRefreshAge;
+
+    internal static TimeSpan CalculateSnapshotWait(TimeSpan interval, TimeSpan elapsed, TimeSpan maximumDomRefreshAge)
+    {
+        if (interval <= TimeSpan.Zero)
+        {
+            return TimeSpan.Zero;
+        }
+
+        TimeSpan remainingDomAge = maximumDomRefreshAge - elapsed;
+        if (remainingDomAge <= TimeSpan.Zero)
+        {
+            return TimeSpan.Zero;
+        }
+
+        return remainingDomAge < interval ? remainingDomAge : interval;
+    }
 
     private static string BuildCurrentPath(HttpContext context)
     {

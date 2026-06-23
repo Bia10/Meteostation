@@ -37,12 +37,11 @@ public static class LiveEndpoints
         CancellationToken cancellationToken
     )
     {
+        var initialOptions = await GetEffectiveOptionsAsync(startupOptions, settings, fleet, cancellationToken);
         await renderer.RenderAsync(
             context,
             "Live dashboard",
-            GetStatusSnapshotIntervalSeconds(
-                await GetEffectiveOptionsAsync(startupOptions, settings, fleet, cancellationToken)
-            ),
+            GetStatusSnapshotIntervalSeconds(initialOptions),
             null,
             async (output, snapshotCancellationToken) =>
             {
@@ -60,7 +59,8 @@ public static class LiveEndpoints
                     snapshotCancellationToken
                 );
                 await LiveDashboardSnapshot.Create(model).RenderAsync(output);
-            }
+            },
+            textGlowEnabled: initialOptions.Ui.TextGlowEnabled
         );
     }
 
@@ -75,12 +75,11 @@ public static class LiveEndpoints
         CancellationToken cancellationToken
     )
     {
+        var initialOptions = await GetEffectiveOptionsAsync(startupOptions, settings, fleet, cancellationToken);
         await renderer.RenderAsync(
             context,
             "Live station readings",
-            GetStatusSnapshotIntervalSeconds(
-                await GetEffectiveOptionsAsync(startupOptions, settings, fleet, cancellationToken)
-            ),
+            GetStatusSnapshotIntervalSeconds(initialOptions),
             null,
             async (output, snapshotCancellationToken) =>
             {
@@ -98,7 +97,8 @@ public static class LiveEndpoints
                     snapshotCancellationToken
                 );
                 await LiveStationsSnapshot.Create(model).RenderAsync(output);
-            }
+            },
+            textGlowEnabled: initialOptions.Ui.TextGlowEnabled
         );
     }
 
@@ -162,6 +162,7 @@ public static class LiveEndpoints
                     tab,
                     cancellationToken
                 ),
+            textGlowEnabled: options.Ui.TextGlowEnabled,
             renderOnReadingEvents: renderOnReadingEvents
         );
     }
@@ -192,12 +193,11 @@ public static class LiveEndpoints
             return;
         }
 
+        var initialOptions = await GetEffectiveOptionsAsync(startupOptions, settings, fleet, cancellationToken);
         await renderer.RenderAsync(
             context,
             $"Live station {stationId}",
-            GetStatusSnapshotIntervalSeconds(
-                await GetEffectiveOptionsAsync(startupOptions, settings, fleet, cancellationToken)
-            ),
+            GetStatusSnapshotIntervalSeconds(initialOptions),
             reading => IsReadingForStation(reading, stationId),
             (output, snapshotCancellationToken) =>
                 RenderStationSummarySnapshotAsync(
@@ -209,7 +209,8 @@ public static class LiveEndpoints
                     timeUnit,
                     metric,
                     snapshotCancellationToken
-                )
+                ),
+            textGlowEnabled: initialOptions.Ui.TextGlowEnabled
         );
     }
 
@@ -239,12 +240,11 @@ public static class LiveEndpoints
             return;
         }
 
+        var initialOptions = await GetEffectiveOptionsAsync(startupOptions, settings, fleet, cancellationToken);
         await renderer.RenderAsync(
             context,
             $"Live charts for {stationId}",
-            GetChartSnapshotIntervalSeconds(
-                await GetEffectiveOptionsAsync(startupOptions, settings, fleet, cancellationToken)
-            ),
+            GetChartSnapshotIntervalSeconds(initialOptions),
             static _ => false,
             async (output, snapshotCancellationToken) =>
             {
@@ -263,6 +263,7 @@ public static class LiveEndpoints
                 );
                 await LiveStationChartsSnapshot.Create(model).RenderAsync(output);
             },
+            textGlowEnabled: initialOptions.Ui.TextGlowEnabled,
             renderOnReadingEvents: false
         );
     }

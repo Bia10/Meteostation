@@ -5,6 +5,7 @@ using MeteoStation.Abstractions.Telemetry;
 using MeteoStation.Host.Endpoints;
 using MeteoStation.Pipeline;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MeteoStation.Host.Tests;
 
@@ -14,7 +15,7 @@ public class LiveFrameStreamRendererTests
     public async Task RenderAsync_ShouldEmitOpenStreamWithoutHeadRefresh(CancellationToken cancellationToken)
     {
         using var readingEvents = new WeatherReadingEventBus();
-        var renderer = new LiveFrameStreamRenderer(readingEvents);
+        var renderer = CreateRenderer(readingEvents);
         await using var responseBody = new MemoryStream();
         using var requestAbort = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var context = new DefaultHttpContext();
@@ -59,7 +60,7 @@ public class LiveFrameStreamRendererTests
     )
     {
         using var readingEvents = new WeatherReadingEventBus();
-        var renderer = new LiveFrameStreamRenderer(readingEvents);
+        var renderer = CreateRenderer(readingEvents);
         await using var responseBody = new MemoryStream();
         var context = new DefaultHttpContext();
         context.Request.Path = "/live/test/frame";
@@ -115,7 +116,7 @@ public class LiveFrameStreamRendererTests
     public async Task RenderAsync_ShouldIncludeSnapshotBodyInsideStreamItem(CancellationToken cancellationToken)
     {
         using var readingEvents = new WeatherReadingEventBus();
-        var renderer = new LiveFrameStreamRenderer(readingEvents);
+        var renderer = CreateRenderer(readingEvents);
         await using var responseBody = new MemoryStream();
         using var requestAbort = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var context = new DefaultHttpContext();
@@ -149,7 +150,7 @@ public class LiveFrameStreamRendererTests
     public async Task RenderAsync_ShouldNotEmitPerSnapshotDisplayStyles(CancellationToken cancellationToken)
     {
         using var readingEvents = new WeatherReadingEventBus();
-        var renderer = new LiveFrameStreamRenderer(readingEvents);
+        var renderer = CreateRenderer(readingEvents);
         await using var responseBody = new MemoryStream();
         using var requestAbort = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var context = new DefaultHttpContext();
@@ -236,6 +237,137 @@ public class LiveFrameStreamRendererTests
     }
 
     [Test]
+    public async Task RenderAsync_ShouldRequestRefresh_WhenDomAgeCompletesBeforeLongCadence(
+        CancellationToken cancellationToken
+    )
+    {
+        using var readingEvents = new WeatherReadingEventBus();
+        var renderer = CreateRenderer(readingEvents);
+        await using var responseBody = new MemoryStream();
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/live/test/frame";
+        context.RequestAborted = cancellationToken;
+        context.Response.Body = responseBody;
+        int snapshotRenderCount = 0;
+
+        await renderer.RenderAsync(
+            context,
+            "Live test",
+            3_600,
+            null,
+            async (output, snapshotCancellationToken) =>
+            {
+                snapshotRenderCount++;
+                await WriteUtf8Async(output, """<div>Snapshot content</div>""", snapshotCancellationToken);
+            },
+            renderOnReadingEvents: false,
+            maximumDomRefreshAge: TimeSpan.FromMilliseconds(25)
+        );
+
+        string html = Encoding.UTF8.GetString(responseBody.ToArray());
+        await Assert.That(html).Contains("""<meta http-equiv="refresh" content="0;url=/live/test/frame">""");
+        await Assert.That(html).Contains("data-live-snapshot=\"1\"");
+        await Assert.That(html).DoesNotContain("data-live-snapshot=\"2\"");
+        await Assert.That(snapshotRenderCount).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task RenderAsync_ShouldRequestRefresh_WhenSnapshotRenderFailsAfterFrameStarted(
+        CancellationToken cancellationToken
+    )
+    {
+        using var readingEvents = new WeatherReadingEventBus();
+        var renderer = CreateRenderer(readingEvents);
+        await using var responseBody = new MemoryStream();
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/live/test/frame";
+        context.RequestAborted = cancellationToken;
+        context.Response.Body = responseBody;
+        bool pumpComplete = false;
+        int snapshotRenderCount = 0;
+        var pumpTask = Task.Run(
+            async () =>
+            {
+                while (!Volatile.Read(ref pumpComplete) && !cancellationToken.IsCancellationRequested)
+                {
+                    readingEvents.Publish(CreateProcessedReading("target"));
+                    await Task.Delay(1, cancellationToken);
+                }
+            },
+            cancellationToken
+        );
+
+        try
+        {
+            await renderer.RenderAsync(
+                context,
+                "Live test",
+                60,
+                null,
+                async (output, snapshotCancellationToken) =>
+                {
+                    snapshotRenderCount++;
+                    if (snapshotRenderCount > 1)
+                    {
+                        throw new InvalidOperationException("Snapshot render failed.");
+                    }
+
+                    await WriteUtf8Async(output, """<div>Snapshot content</div>""", snapshotCancellationToken);
+                }
+            );
+        }
+        finally
+        {
+            Volatile.Write(ref pumpComplete, true);
+            await pumpTask.WaitAsync(cancellationToken);
+        }
+
+        string html = Encoding.UTF8.GetString(responseBody.ToArray());
+        await Assert.That(html).Contains("""<meta http-equiv="refresh" content="0;url=/live/test/frame">""");
+        await Assert.That(html).Contains("data-live-snapshot=\"1\"");
+        await Assert.That(html).DoesNotContain("data-live-snapshot=\"2\"");
+        await Assert.That(snapshotRenderCount).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task RenderAsync_ShouldRequestRefresh_WhenInitialSnapshotRenderFails(
+        CancellationToken cancellationToken
+    )
+    {
+        using var readingEvents = new WeatherReadingEventBus();
+        var renderer = CreateRenderer(readingEvents);
+        await using var responseBody = new MemoryStream();
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/live/test/frame";
+        context.Request.QueryString = new QueryString("?range=custom");
+        context.RequestAborted = cancellationToken;
+        context.Response.Body = responseBody;
+        int snapshotRenderCount = 0;
+
+        await renderer.RenderAsync(
+            context,
+            "Live test",
+            60,
+            null,
+            (output, snapshotCancellationToken) =>
+            {
+                snapshotRenderCount++;
+                return ValueTask.FromException(new InvalidOperationException("Initial snapshot failed."));
+            },
+            renderOnReadingEvents: false
+        );
+
+        string html = Encoding.UTF8.GetString(responseBody.ToArray());
+        await Assert
+            .That(html)
+            .Contains("""<meta http-equiv="refresh" content="0;url=/live/test/frame?range=custom">""");
+        await Assert.That(html).Contains("</html>");
+        await Assert.That(html).DoesNotContain("<script>");
+        await Assert.That(html).DoesNotContain("data-live-snapshot=");
+        await Assert.That(snapshotRenderCount).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task WaitForNextSnapshotAsync_ShouldIgnoreUnmatchedReadings_AndCompleteForMatchingReading(
         CancellationToken cancellationToken
     )
@@ -318,6 +450,9 @@ public class LiveFrameStreamRendererTests
             false,
             12.5
         );
+
+    private static LiveFrameStreamRenderer CreateRenderer(WeatherReadingEventBus readingEvents) =>
+        new(readingEvents, NullLogger<LiveFrameStreamRenderer>.Instance);
 
     private static ValueTask WriteUtf8Async(Stream output, string value, CancellationToken cancellationToken)
     {

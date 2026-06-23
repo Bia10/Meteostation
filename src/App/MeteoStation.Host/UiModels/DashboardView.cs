@@ -30,6 +30,7 @@ public readonly record struct DashboardAdapterView(
     uint? I2cFrequencyKHz,
     uint? ActiveI2cFrequencyKHz,
     int? PeriodMs,
+    int EffectivePeriodMs,
     DashboardSensorView[] Sensors
 )
 {

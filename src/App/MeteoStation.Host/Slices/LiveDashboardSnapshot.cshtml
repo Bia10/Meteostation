@@ -46,7 +46,7 @@
                     latestStation.Location,
                     latestStation.StationId
                 );
-                <strong>@FormatAge(Model.GeneratedAtUtc, latestStation.ObservedAtUtc)</strong>
+                <strong>@MeteoFormatter.FormatRelativeAge(Model.GeneratedAtUtc, latestStation.ObservedAtUtc)</strong>
                 <small>@latestStationDisplayName</small>
             }
         </article>
@@ -124,9 +124,7 @@
                     var configuredI2cRate = adapter.I2cFrequencyKHz is uint configuredFrequencyKHz
                         ? I2cModeLabel(configuredFrequencyKHz)
                         : "Default";
-                    var period = adapter.PeriodMs is int periodMs
-                        ? $"Every {periodMs.ToString(CultureInfo.InvariantCulture)} ms"
-                        : "Default interval";
+                    var period = $"Every {adapter.EffectivePeriodMs.ToString(CultureInfo.InvariantCulture)} ms";
 
                     <article class="@adapterClass">
                         <header class="topology-adapter-header">
@@ -313,20 +311,4 @@
             "probe-failed" => "is-failed",
             _ => "is-succeeded",
         };
-
-
-    private static string FormatAge(DateTimeOffset generatedAtUtc, DateTimeOffset observedAtUtc)
-    {
-        TimeSpan age = generatedAtUtc - observedAtUtc;
-        if (age < TimeSpan.Zero)
-        {
-            age = TimeSpan.Zero;
-        }
-
-        return age.TotalMinutes < 1
-            ? $"{Math.Max(0, (int)age.TotalSeconds).ToString(CultureInfo.InvariantCulture)}s ago"
-            : age.TotalHours < 1
-                ? $"{((int)age.TotalMinutes).ToString(CultureInfo.InvariantCulture)}m ago"
-                : $"{age.TotalHours.ToString("0.0", CultureInfo.InvariantCulture)}h ago";
-    }
 }

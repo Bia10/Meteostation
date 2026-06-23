@@ -28,31 +28,41 @@
         <div class="settings-grid">
             <label class="settings-field">
                 <span>Default period</span>
-                <input type="number" name="defaultPeriodMs" min="250" max="600000" step="50" value="@Model.Settings.Acquisition.DefaultPeriodMs.ToString(CultureInfo.InvariantCulture)">
-                <small>ms</small>
+                <div class="settings-control has-unit">
+                    <input type="number" name="defaultPeriodMs" min="250" max="600000" step="50" value="@Model.Settings.Acquisition.DefaultPeriodMs.ToString(CultureInfo.InvariantCulture)">
+                    <small>ms</small>
+                </div>
             </label>
             <label class="settings-field">
                 <span>Default I²C bus mode</span>
-                <select name="defaultI2cFrequencyKHz">
-                    @foreach (uint rate in Model.SupportedI2cRatesKHz)
-                    {
-                        <option value="@rate.ToString(CultureInfo.InvariantCulture)" selected="@(rate == Model.Settings.Acquisition.DefaultI2cFrequencyKHz)">@I2cModeLabel(rate)</option>
-                    }
-                </select>
+                <div class="settings-control">
+                    <select name="defaultI2cFrequencyKHz">
+                        @foreach (uint rate in Model.SupportedI2cRatesKHz)
+                        {
+                            <option value="@rate.ToString(CultureInfo.InvariantCulture)" @Selected(rate == Model.Settings.Acquisition.DefaultI2cFrequencyKHz)>@I2cModeLabel(rate)</option>
+                        }
+                    </select>
+                </div>
             </label>
             <label class="settings-field">
                 <span>Warmup</span>
-                <input type="number" name="warmupSeconds" min="0" max="3600" step="5" value="@Model.Settings.Acquisition.WarmupSeconds.ToString(CultureInfo.InvariantCulture)">
-                <small>s</small>
+                <div class="settings-control has-unit">
+                    <input type="number" name="warmupSeconds" min="0" max="3600" step="5" value="@Model.Settings.Acquisition.WarmupSeconds.ToString(CultureInfo.InvariantCulture)">
+                    <small>s</small>
+                </div>
             </label>
             <label class="settings-field">
                 <span>Concurrent adapters</span>
-                <input type="number" name="maxConcurrentAdapters" min="1" max="32" step="1" value="@Model.Settings.Acquisition.MaxConcurrentAdapters.ToString(CultureInfo.InvariantCulture)">
+                <div class="settings-control">
+                    <input type="number" name="maxConcurrentAdapters" min="1" max="32" step="1" value="@Model.Settings.Acquisition.MaxConcurrentAdapters.ToString(CultureInfo.InvariantCulture)">
+                </div>
             </label>
             <label class="settings-field">
                 <span>Retry interval</span>
-                <input type="number" name="adapterRetrySeconds" min="1" max="3600" step="1" value="@Model.Settings.Acquisition.AdapterRetrySeconds.ToString(CultureInfo.InvariantCulture)">
-                <small>s</small>
+                <div class="settings-control has-unit">
+                    <input type="number" name="adapterRetrySeconds" min="1" max="3600" step="1" value="@Model.Settings.Acquisition.AdapterRetrySeconds.ToString(CultureInfo.InvariantCulture)">
+                    <small>s</small>
+                </div>
             </label>
         </div>
     </section>
@@ -62,16 +72,20 @@
         <div class="settings-grid">
             <label class="settings-field">
                 <span>Status cadence</span>
-                <input type="number" name="statusSnapshotSeconds" min="1" max="3600" step="1" value="@Model.Settings.Ui.StatusSnapshotSeconds.ToString(CultureInfo.InvariantCulture)">
-                <small>s</small>
+                <div class="settings-control has-unit">
+                    <input type="number" name="statusSnapshotSeconds" min="1" max="3600" step="1" value="@Model.Settings.Ui.StatusSnapshotSeconds.ToString(CultureInfo.InvariantCulture)">
+                    <small>s</small>
+                </div>
             </label>
             <label class="settings-field">
                 <span>Chart cadence</span>
-                <input type="number" name="chartSnapshotSeconds" min="1" max="3600" step="1" value="@Model.Settings.Ui.ChartSnapshotSeconds.ToString(CultureInfo.InvariantCulture)">
-                <small>s</small>
+                <div class="settings-control has-unit">
+                    <input type="number" name="chartSnapshotSeconds" min="1" max="3600" step="1" value="@Model.Settings.Ui.ChartSnapshotSeconds.ToString(CultureInfo.InvariantCulture)">
+                    <small>s</small>
+                </div>
             </label>
             <label class="settings-field settings-check">
-                <input type="checkbox" name="textGlowEnabled" value="true" checked="@Model.Settings.Ui.TextGlowEnabled">
+                <input type="checkbox" name="textGlowEnabled" value="true" @Checked(Model.Settings.Ui.TextGlowEnabled)>
                 <span>Text glow</span>
                 <small>Gradient highlights</small>
             </label>
@@ -89,18 +103,22 @@
                     <p>@adapter.Serial</p>
                     <label class="settings-field">
                         <span>I²C bus mode</span>
-                        <select name="adapter_@(i)_i2cFrequencyKHz">
-                            <option value="" selected="@(adapter.I2cFrequencyKHz is null)">Default</option>
-                            @foreach (uint rate in Model.SupportedI2cRatesKHz)
-                            {
-                                <option value="@rate.ToString(CultureInfo.InvariantCulture)" selected="@(adapter.I2cFrequencyKHz == rate)">@I2cModeLabel(rate)</option>
-                            }
-                        </select>
+                        <div class="settings-control">
+                            <select name="adapter_@(i)_i2cFrequencyKHz">
+                                <option value="" @Selected(adapter.I2cFrequencyKHz is null)>Default</option>
+                                @foreach (uint rate in Model.SupportedI2cRatesKHz)
+                                {
+                                    <option value="@rate.ToString(CultureInfo.InvariantCulture)" @Selected(adapter.I2cFrequencyKHz == rate)>@I2cModeLabel(rate)</option>
+                                }
+                            </select>
+                        </div>
                     </label>
                     <label class="settings-field">
                         <span>Period</span>
-                        <input type="number" name="adapter_@(i)_periodMs" min="250" max="600000" step="50" value="@OptionalInt(adapter.PeriodMs)">
-                        <small>ms</small>
+                        <div class="settings-control has-unit">
+                            <input type="number" name="adapter_@(i)_periodMs" min="250" max="600000" step="50" value="@OptionalInt(adapter.PeriodMs)">
+                            <small>ms</small>
+                        </div>
                     </label>
                 </fieldset>
             }
@@ -112,22 +130,30 @@
         <div class="settings-grid">
             <label class="settings-field">
                 <span>Frost warning</span>
-                <input type="number" name="frostWarningC" min="-80" max="80" step="0.1" value="@Model.Settings.Rules.FrostWarningC.ToString("0.###", CultureInfo.InvariantCulture)">
-                <small>°C</small>
+                <div class="settings-control has-unit">
+                    <input type="number" name="frostWarningC" min="-80" max="80" step="0.1" value="@Model.Settings.Rules.FrostWarningC.ToString("0.###", CultureInfo.InvariantCulture)">
+                    <small>°C</small>
+                </div>
             </label>
             <label class="settings-field">
                 <span>High humidity</span>
-                <input type="number" name="highHumidityPercent" min="0" max="100" step="0.1" value="@Model.Settings.Rules.HighHumidityPercent.ToString("0.###", CultureInfo.InvariantCulture)">
-                <small>%</small>
+                <div class="settings-control has-unit">
+                    <input type="number" name="highHumidityPercent" min="0" max="100" step="0.1" value="@Model.Settings.Rules.HighHumidityPercent.ToString("0.###", CultureInfo.InvariantCulture)">
+                    <small>%</small>
+                </div>
             </label>
             <label class="settings-field">
                 <span>Pressure drop</span>
-                <input type="number" name="pressureDropHPaPerHour" min="-100" max="0" step="0.1" value="@Model.Settings.Rules.PressureDropHPaPerHour.ToString("0.###", CultureInfo.InvariantCulture)">
-                <small>hPa/h</small>
+                <div class="settings-control has-unit">
+                    <input type="number" name="pressureDropHPaPerHour" min="-100" max="0" step="0.1" value="@Model.Settings.Rules.PressureDropHPaPerHour.ToString("0.###", CultureInfo.InvariantCulture)">
+                    <small>hPa/h</small>
+                </div>
             </label>
             <label class="settings-field">
                 <span>Offline multiplier</span>
-                <input type="number" name="offlineMultiplier" min="1" max="100" step="1" value="@Model.Settings.Rules.OfflineMultiplier.ToString(CultureInfo.InvariantCulture)">
+                <div class="settings-control">
+                    <input type="number" name="offlineMultiplier" min="1" max="100" step="1" value="@Model.Settings.Rules.OfflineMultiplier.ToString(CultureInfo.InvariantCulture)">
+                </div>
             </label>
         </div>
     </section>
@@ -140,6 +166,10 @@
 
 @functions {
     public LayoutView LayoutModel => new("Settings", Model.GeneratedAtUtc, 0, "/settings", Model.Settings.Ui.TextGlowEnabled);
+
+    private static string Selected(bool selected) => selected ? "selected" : string.Empty;
+
+    private static string Checked(bool selected) => selected ? "checked" : string.Empty;
 
     private string OptionalInt(int? value) => value?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
 
