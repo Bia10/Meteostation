@@ -45,7 +45,7 @@ jobs:
         run: dotnet run Build.cs build ${{ matrix.configuration }}
 
       - name: Test
-        run: dotnet run Build.cs -- test -c ${{ matrix.configuration }} --no-build --verbosity normal
+        run: dotnet run Build.cs -- test -c ${{ matrix.configuration }} --no-build --verbosity normal --timeout 10m
 
   coverage:
     needs: build-and-test
@@ -130,13 +130,7 @@ jobs:
 
       - name: Set version
         id: version
-        shell: bash
-        run: |
-          if [ -n "${{ github.event.inputs.version }}" ]; then
-            echo "version=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
-          else
-            echo "version=0.0.0-ci.${{ github.run_number }}" >> $GITHUB_OUTPUT
-          fi
+        run: dotnet run Build.cs -- github-version "${{ github.event.inputs.version }}" "${{ github.run_number }}"
 
       - name: Publish
         run: >
@@ -179,13 +173,4 @@ jobs:
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          cd release-artifacts
-          for dir in */; do
-            (cd "$dir" && zip -r "../${dir%/}.zip" .)
-          done
-          cd ..
-          gh release create "v${{ github.event.inputs.version }}" \
-            release-artifacts/*.zip \
-            --title "v${{ github.event.inputs.version }}" \
-            --generate-notes
+        run: dotnet run Build.cs -- create-release "${{ github.event.inputs.version }}" release-artifacts

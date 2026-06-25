@@ -7,6 +7,8 @@
 #nullable enable
 
 using System.Diagnostics;
+using System.Globalization;
+using System.IO.Compression;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -42,10 +44,16 @@ switch (command)
                 "cobertura",
                 "--coverage-output",
                 "coverage.cobertura.xml",
+                "--timeout",
+                "10m",
             ],
             repoRoot
         );
         CopyCoverageFiles(repoRoot, coverageOutputDirectory);
+        return 0;
+
+    case "github-version":
+        WriteGitHubVersion(commandArgs);
         return 0;
 
     case "run":
@@ -95,6 +103,10 @@ switch (command)
         await FormatAsync(commandArgs);
         return 0;
 
+    case "create-release":
+        await CreateReleaseAsync(commandArgs);
+        return 0;
+
     case "clean":
         DeleteIfPresent(Path.Combine(repoRoot, "artifacts"));
         DeleteIfPresent(Path.Combine(repoRoot, "publish"));
@@ -118,13 +130,11 @@ async Task PublishAsync(string[] arguments)
             ? arguments[nextArgumentIndex++]
             : "Release";
     var extraPublishArgs = arguments.Skip(nextArgumentIndex).ToArray();
-    var hasExplicitOutput = extraPublishArgs.Any(static arg =>
-        string.Equals(arg, "-o", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(arg, "--output", StringComparison.OrdinalIgnoreCase)
-    );
+    string outputDirectory = ResolvePublishOutputDirectory(extraPublishArgs, rid);
+    CleanPublishOutputDirectory(outputDirectory);
 
     List<string> publishArgs = ["publish", appProject, "-c", publishConfig, "-r", rid];
-    if (!hasExplicitOutput)
+    if (!HasExplicitOutput(extraPublishArgs))
     {
         publishArgs.Add("-o");
         publishArgs.Add(Path.Combine("publish", rid));
@@ -133,6 +143,101 @@ async Task PublishAsync(string[] arguments)
 
     publishArgs.AddRange(extraPublishArgs);
     await RunAsync("dotnet", publishArgs, repoRoot);
+}
+
+string ResolvePublishOutputDirectory(string[] publishArguments, string rid)
+{
+    for (int argumentIndex = 0; argumentIndex < publishArguments.Length; argumentIndex++)
+    {
+        string argument = publishArguments[argumentIndex];
+        if (
+            string.Equals(argument, "-o", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(argument, "--output", StringComparison.OrdinalIgnoreCase)
+        )
+        {
+            string? outputPath = publishArguments.ElementAtOrDefault(argumentIndex + 1);
+            if (string.IsNullOrWhiteSpace(outputPath))
+            {
+                throw new InvalidOperationException($"Publish output argument '{argument}' requires a path.");
+            }
+
+            return ResolvePath(outputPath);
+        }
+
+        const string outputPrefix = "--output=";
+        if (argument.StartsWith(outputPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            string outputPath = argument[outputPrefix.Length..];
+            if (string.IsNullOrWhiteSpace(outputPath))
+            {
+                throw new InvalidOperationException("Publish output argument '--output=' requires a path.");
+            }
+
+            return ResolvePath(outputPath);
+        }
+    }
+
+    return Path.Combine(repoRoot, "publish", rid);
+}
+
+static bool HasExplicitOutput(string[] publishArguments) =>
+    publishArguments.Any(static argument =>
+        string.Equals(argument, "-o", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(argument, "--output", StringComparison.OrdinalIgnoreCase)
+        || argument.StartsWith("--output=", StringComparison.OrdinalIgnoreCase)
+    );
+
+string ResolvePath(string path) => Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(repoRoot, path));
+
+void CleanPublishOutputDirectory(string outputDirectory)
+{
+    if (
+        !IsChildPathOf(outputDirectory, Path.Combine(repoRoot, "publish"))
+        && !IsChildPathOf(outputDirectory, Path.Combine(repoRoot, "artifacts"))
+    )
+    {
+        Console.WriteLine($"Skipping publish output cleanup outside repo publish/artifacts folders: {outputDirectory}");
+        return;
+    }
+
+    DeleteIfPresent(outputDirectory);
+}
+
+void WriteGitHubVersion(string[] arguments)
+{
+    string requestedVersion = arguments.ElementAtOrDefault(0) ?? string.Empty;
+    string runNumber = arguments.ElementAtOrDefault(1) ?? "0";
+    string version = string.IsNullOrWhiteSpace(requestedVersion)
+        ? string.Create(CultureInfo.InvariantCulture, $"0.0.0-ci.{runNumber}")
+        : requestedVersion.Trim();
+
+    string? outputPath = Environment.GetEnvironmentVariable("GITHUB_OUTPUT");
+    if (!string.IsNullOrWhiteSpace(outputPath))
+    {
+        File.AppendAllText(outputPath, $"version={version}{Environment.NewLine}");
+    }
+
+    Console.WriteLine($"version={version}");
+}
+
+async Task CreateReleaseAsync(string[] arguments)
+{
+    string version =
+        arguments.ElementAtOrDefault(0) ?? throw new InvalidOperationException("Specify a version for create-release.");
+    string artifactRoot = ResolvePath(arguments.ElementAtOrDefault(1) ?? "release-artifacts");
+    if (!Directory.Exists(artifactRoot))
+    {
+        throw new DirectoryNotFoundException($"Release artifact directory not found: {artifactRoot}");
+    }
+
+    string tag = version.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? version : $"v{version}";
+    string[] zipFiles = PackageReleaseArtifacts(artifactRoot);
+    if (zipFiles.Length == 0)
+    {
+        throw new InvalidOperationException($"No release artifact directories found under '{artifactRoot}'.");
+    }
+
+    await RunAsync("gh", ["release", "create", tag, .. zipFiles, "--title", tag, "--generate-notes"], repoRoot);
 }
 
 async Task FormatAsync(string[] arguments)
@@ -165,6 +270,8 @@ Commands:
     project <csproj> [args]         Run any project by path or project file name
     publish [rid] [config] [args]   Publish the app with Native AOT enabled
     publishaot [rid] [config] [args] Alias for publish
+    github-version [version] [run]   Write CI version to GITHUB_OUTPUT
+    create-release <version> [dir]   Zip downloaded artifacts and create a GitHub release
     start [rid] [-- args]           Publish Native AOT, then start the application binary
     format [check]                  Run CSharpier plus dotnet format style/analyzers
     clean                           Delete artifacts and publish output, then clean the solution
@@ -213,6 +320,41 @@ static void DeleteIfPresent(string path)
 
     Directory.Delete(path, recursive: true);
     Console.WriteLine($"Deleted {path}");
+}
+
+static string[] PackageReleaseArtifacts(string artifactRoot)
+{
+    var zipFiles = new List<string>();
+    foreach (string directory in Directory.GetDirectories(artifactRoot).Order(StringComparer.OrdinalIgnoreCase))
+    {
+        string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(directory));
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            continue;
+        }
+
+        string zipPath = Path.Combine(artifactRoot, $"{name}.zip");
+        if (File.Exists(zipPath))
+        {
+            File.Delete(zipPath);
+        }
+
+        ZipFile.CreateFromDirectory(directory, zipPath, CompressionLevel.SmallestSize, includeBaseDirectory: false);
+        Console.WriteLine($"Created {zipPath}");
+        zipFiles.Add(zipPath);
+    }
+
+    return [.. zipFiles];
+}
+
+static bool IsChildPathOf(string path, string parentPath)
+{
+    string fullPath = Path.GetFullPath(path);
+    string fullParentPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(parentPath));
+    return fullPath.StartsWith(
+        string.Concat(fullParentPath, Path.DirectorySeparatorChar),
+        StringComparison.OrdinalIgnoreCase
+    );
 }
 
 static IEnumerable<string> ProjectFiles(string repoRoot) =>
