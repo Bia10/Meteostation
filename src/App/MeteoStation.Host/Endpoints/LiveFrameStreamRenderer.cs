@@ -16,6 +16,7 @@ internal sealed class LiveFrameStreamRenderer(
     private const long DomRefreshBudgetBytes = 4L * 1024L * 1024L;
     private const int MinimumDomRefreshSnapshots = 24;
     private const int MaximumDomRefreshSnapshots = 180;
+    private static readonly TimeSpan MinimumSnapshotWait = TimeSpan.FromMilliseconds(1);
     private static readonly TimeSpan MaximumDomRefreshAge = TimeSpan.FromMinutes(3);
     private static readonly string StreamPaintPadding = new(' ', 4096);
 
@@ -27,7 +28,8 @@ internal sealed class LiveFrameStreamRenderer(
         Func<Stream, CancellationToken, ValueTask> renderSnapshotAsync,
         bool textGlowEnabled = true,
         bool renderOnReadingEvents = true,
-        TimeSpan? maximumDomRefreshAge = null
+        TimeSpan? maximumDomRefreshAge = null,
+        Func<Stream, CancellationToken, ValueTask>? renderPinnedContentAsync = null
     )
     {
         var response = context.Response;
@@ -42,7 +44,13 @@ internal sealed class LiveFrameStreamRenderer(
 
             PrepareWidgetResponse(response);
             await response.StartAsync(cancellationToken);
-            await WriteFrameStartAsync(response.Body, title, textGlowEnabled, cancellationToken);
+            await WriteFrameStartAsync(
+                response.Body,
+                title,
+                textGlowEnabled,
+                renderPinnedContentAsync,
+                cancellationToken
+            );
             await response.Body.FlushAsync(cancellationToken);
 
             var streamLifetime = Stopwatch.StartNew();
@@ -253,16 +261,17 @@ internal sealed class LiveFrameStreamRenderer(
     private static long CalculateDomRefreshBudgetBytes(long firstItemBytes) =>
         Math.Max(firstItemBytes, 1L) * CalculateDomRefreshSnapshotCount(firstItemBytes);
 
-    private static ValueTask WriteFrameStartAsync(
+    private static async ValueTask WriteFrameStartAsync(
         Stream output,
         string title,
         bool textGlowEnabled,
+        Func<Stream, CancellationToken, ValueTask>? renderPinnedContentAsync,
         CancellationToken cancellationToken
     )
     {
         string safeTitle = WebUtility.HtmlEncode(title);
         string bodyClass = textGlowEnabled ? "live-frame-body text-glow-enabled" : "live-frame-body text-glow-disabled";
-        return WriteUtf8Async(
+        await WriteUtf8Async(
             output,
             string.Create(
                 CultureInfo.InvariantCulture,
@@ -274,7 +283,7 @@ internal sealed class LiveFrameStreamRenderer(
                     <title>{{safeTitle}}</title>
                     <base target="_top">
                     <meta name="viewport" content="width=device-width, initial-scale=1">
-                    <link rel="stylesheet" href="/site.css?v=20260625-chart-frame-height">
+                    <link rel="stylesheet" href="/site.css?v=20260625-pinned-scale-controls">
                     <style>
                     .live-snapshot-stream > .live-stream-item { display: block; }
                     @supports selector(.live-stream-item:has(~ .live-stream-item)) {
@@ -285,6 +294,23 @@ internal sealed class LiveFrameStreamRenderer(
                 <body class="{{bodyClass}}">
                 <iframe class="live-command-frame" name="live-command-sink" title="Command responses" aria-hidden="true" tabindex="-1"></iframe>
                 <main class="live-frame-root">
+
+                """
+            ),
+            cancellationToken
+        );
+
+        if (renderPinnedContentAsync is not null)
+        {
+            // Keep pinned controls outside the snapshot stream so active form input is not replaced.
+            await renderPinnedContentAsync(output, cancellationToken);
+        }
+
+        await WriteUtf8Async(
+            output,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $$"""
                 <div class="live-snapshot-stream" aria-live="off">
                 <!-- stream-paint-padding {{StreamPaintPadding}} -->
 
@@ -334,7 +360,7 @@ internal sealed class LiveFrameStreamRenderer(
         long domBudgetBytes,
         TimeSpan elapsed,
         TimeSpan maximumDomRefreshAge
-    ) => accumulatedDomBytes >= domBudgetBytes || elapsed >= maximumDomRefreshAge;
+    ) => accumulatedDomBytes >= domBudgetBytes || maximumDomRefreshAge - elapsed < MinimumSnapshotWait;
 
     internal static TimeSpan CalculateSnapshotWait(TimeSpan interval, TimeSpan elapsed, TimeSpan maximumDomRefreshAge)
     {
@@ -345,6 +371,11 @@ internal sealed class LiveFrameStreamRenderer(
 
         TimeSpan remainingDomAge = maximumDomRefreshAge - elapsed;
         if (remainingDomAge <= TimeSpan.Zero)
+        {
+            return TimeSpan.Zero;
+        }
+
+        if (remainingDomAge < MinimumSnapshotWait)
         {
             return TimeSpan.Zero;
         }

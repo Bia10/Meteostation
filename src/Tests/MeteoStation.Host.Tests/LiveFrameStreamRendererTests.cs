@@ -106,6 +106,50 @@ public class LiveFrameStreamRendererTests
     }
 
     [Test]
+    public async Task RenderAsync_ShouldEmitPinnedContentOutsideSnapshotStream(CancellationToken cancellationToken)
+    {
+        using var readingEvents = new WeatherReadingEventBus();
+        var renderer = CreateRenderer(readingEvents);
+        await using var responseBody = new MemoryStream();
+        using var requestAbort = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/live/test/frame";
+        context.RequestAborted = requestAbort.Token;
+        context.Response.Body = responseBody;
+
+        await renderer.RenderAsync(
+            context,
+            "Live test",
+            20,
+            null,
+            async (output, snapshotCancellationToken) =>
+            {
+                await WriteUtf8Async(
+                    output,
+                    """<div id="snapshot-body">Snapshot content</div>""",
+                    snapshotCancellationToken
+                );
+                requestAbort.CancelAfter(TimeSpan.FromMilliseconds(100));
+            },
+            renderOnReadingEvents: false,
+            renderPinnedContentAsync: async (output, pinnedCancellationToken) =>
+                await WriteUtf8Async(
+                    output,
+                    """<form class="live-frame-pinned-controls" id="scale-controls"></form>""",
+                    pinnedCancellationToken
+                )
+        );
+
+        string html = Encoding.UTF8.GetString(responseBody.ToArray());
+        int pinnedControlsIndex = html.IndexOf("id=\"scale-controls\"", StringComparison.Ordinal);
+        int streamIndex = html.IndexOf("class=\"live-snapshot-stream\"", StringComparison.Ordinal);
+
+        await Assert.That(pinnedControlsIndex).IsGreaterThan(0);
+        await Assert.That(streamIndex).IsGreaterThan(pinnedControlsIndex);
+        await Assert.That(html).Contains("""<div id="snapshot-body">Snapshot content</div>""");
+    }
+
+    [Test]
     public async Task RenderAsync_ShouldRequestImmediateRefresh_WhenDomBudgetCompletes(
         CancellationToken cancellationToken
     )
@@ -289,6 +333,21 @@ public class LiveFrameStreamRendererTests
                 )
             )
             .IsTrue();
+    }
+
+    [Test]
+    public async Task CalculateSnapshotWait_ShouldStop_WhenRemainingDomAgeIsBelowTimerResolution(
+        CancellationToken cancellationToken
+    )
+    {
+        var maximumDomRefreshAge = TimeSpan.FromMilliseconds(25);
+        TimeSpan wait = LiveFrameStreamRenderer.CalculateSnapshotWait(
+            TimeSpan.FromSeconds(1),
+            maximumDomRefreshAge - TimeSpan.FromTicks(1),
+            maximumDomRefreshAge
+        );
+
+        await Assert.That(wait).IsEqualTo(TimeSpan.Zero);
     }
 
     [Test]

@@ -126,6 +126,23 @@ public static class LiveEndpoints
         Func<ProcessedWeatherReading, bool>? shouldRenderOnReading = renderOnReadingEvents
             ? reading => IsReadingForStation(reading, stationId)
             : null;
+        Func<Stream, CancellationToken, ValueTask>? renderPinnedContentAsync =
+            normalizedTab == StationDetailTabs.Charts
+                ? (output, cancellationToken) =>
+                    RenderStationChartScaleControlsAsync(
+                        output,
+                        stationId,
+                        range,
+                        timeAmount,
+                        timeUnit,
+                        metric,
+                        scale,
+                        timeScale,
+                        yMin,
+                        yMax,
+                        cancellationToken
+                    )
+                : null;
 
         await renderer.RenderAsync(
             context,
@@ -146,10 +163,12 @@ public static class LiveEndpoints
                     yMin,
                     yMax,
                     tab,
-                    cancellationToken
+                    cancellationToken,
+                    renderChartScaleControls: normalizedTab != StationDetailTabs.Charts
                 ),
             textGlowEnabled: options.Ui.TextGlowEnabled,
-            renderOnReadingEvents: renderOnReadingEvents
+            renderOnReadingEvents: renderOnReadingEvents,
+            renderPinnedContentAsync: renderPinnedContentAsync
         );
     }
 
@@ -241,12 +260,27 @@ public static class LiveEndpoints
                     timeScale,
                     yMin,
                     yMax,
-                    snapshotCancellationToken
+                    snapshotCancellationToken,
+                    renderScaleControls: false
                 );
                 await LiveStationChartsSnapshot.Create(model).RenderAsync(output);
             },
             textGlowEnabled: initialOptions.Ui.TextGlowEnabled,
-            renderOnReadingEvents: false
+            renderOnReadingEvents: false,
+            renderPinnedContentAsync: (output, cancellationToken) =>
+                RenderStationChartScaleControlsAsync(
+                    output,
+                    stationId,
+                    range,
+                    timeAmount,
+                    timeUnit,
+                    metric,
+                    scale,
+                    timeScale,
+                    yMin,
+                    yMax,
+                    cancellationToken
+                )
         );
     }
 
@@ -267,7 +301,8 @@ public static class LiveEndpoints
         string? timeScale,
         string? yMin,
         string? yMax,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool renderScaleControls = true
     )
     {
         DateTimeOffset to = DateTimeOffset.UtcNow;
@@ -310,7 +345,68 @@ public static class LiveEndpoints
             chartTimeScale.Mode,
             chartScale.Minimum,
             chartScale.Maximum,
-            chart
+            chart,
+            renderScaleControls
+        );
+    }
+
+    private static async ValueTask RenderStationChartScaleControlsAsync(
+        Stream output,
+        string stationId,
+        string? range,
+        string? timeAmount,
+        string? timeUnit,
+        string? metric,
+        string? scale,
+        string? timeScale,
+        string? yMin,
+        string? yMax,
+        CancellationToken cancellationToken
+    )
+    {
+        var model = BuildStationChartScaleControlsView(
+            stationId,
+            range,
+            timeAmount,
+            timeUnit,
+            metric,
+            scale,
+            timeScale,
+            yMin,
+            yMax
+        );
+
+        await LiveStationChartScaleControls.Create(model).RenderAsync(output);
+    }
+
+    private static LiveStationChartScaleControlsView BuildStationChartScaleControlsView(
+        string stationId,
+        string? range,
+        string? timeAmount,
+        string? timeUnit,
+        string? metric,
+        string? scale,
+        string? timeScale,
+        string? yMin,
+        string? yMax
+    )
+    {
+        ChartTimeRangeSelection timeRange = ChartTimeRange.Normalize(range, timeAmount, timeUnit);
+        var selectedChart = StationChartCatalog.ResolveDefinition(metric);
+        ChartScaleSelection chartScale = ChartScale.Normalize(scale, yMin, yMax);
+        ChartTimeScaleSelection chartTimeScale = ChartTimeScale.Normalize(timeScale);
+
+        return new LiveStationChartScaleControlsView(
+            stationId,
+            timeRange.Range,
+            timeRange.TimeAmount,
+            timeRange.TimeUnit,
+            selectedChart.Metric,
+            chartScale.Mode,
+            chartTimeScale.Mode,
+            chartScale.Minimum,
+            chartScale.Maximum,
+            IsPinned: true
         );
     }
 
@@ -327,7 +423,8 @@ public static class LiveEndpoints
         string? yMin,
         string? yMax,
         string? tab,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool renderChartScaleControls = true
     )
     {
         var station = await StationDetailQuery.LoadAsync(
@@ -363,7 +460,8 @@ public static class LiveEndpoints
                     timeScale,
                     yMin,
                     yMax,
-                    cancellationToken
+                    cancellationToken,
+                    renderChartScaleControls
                 )
                 : null;
 
