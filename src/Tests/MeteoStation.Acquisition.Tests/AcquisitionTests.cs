@@ -107,6 +107,7 @@ public class AcquisitionTests
         public uint? MaximumStartupFrequencyKHz { get; set; }
         public int RequiredControllerResetCount { get; set; }
         public int ReadCount { get; private set; }
+        public int FailReadsRemaining { get; set; }
 
         public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
@@ -124,7 +125,18 @@ public class AcquisitionTests
 
         public ValueTask<ValueResult<RawBme680Reading, SensorReadError>> ReadAsync(CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             ReadCount++;
+            if (FailReadsRemaining > 0)
+            {
+                FailReadsRemaining--;
+                return ValueTask.FromResult(
+                    ValueResult.Error<RawBme680Reading, SensorReadError>(
+                        new SensorReadError("Sensor did not ACK.", IsTransient: true)
+                    )
+                );
+            }
+
             var raw = new RawBme680Reading(
                 DateTimeOffset.UtcNow,
                 22.0,
@@ -639,6 +651,68 @@ public class AcquisitionTests
         await Assert.That(device.ResetCount).IsEqualTo(2);
         await Assert.That(sensorFactory.Sensor.InitializeCount).IsGreaterThan(1);
         await Assert.That(readingStore.Readings.Count).IsGreaterThan(0);
+        await Assert.That(statusStore.Statuses[^1].State).IsEqualTo(SensorState.Healthy);
+    }
+
+    [Test]
+    public async Task AdapterWorker_ShouldNotRepeatImmediateRecovery_BeforeNextRead(CancellationToken cancellationToken)
+    {
+        var options = new AdapterOptions
+        {
+            Serial = "123456",
+            Name = "MockAdapter",
+            PeriodMs = 10,
+            Sensors =
+            [
+                new SensorOptions
+                {
+                    StationId = "station1",
+                    Address = Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress),
+                    Location = "test",
+                    ElevationM = 215.0,
+                },
+            ],
+        };
+        var acquisition = new AcquisitionOptions
+        {
+            DefaultPeriodMs = 10,
+            DefaultI2cFrequencyKHz = 100,
+            WarmupSeconds = 0,
+        };
+
+        var device = new FakeAdapterDevice();
+        var sensorFactory = new FakeSensorFactory();
+        sensorFactory.Sensor.FailReadsRemaining = 1;
+        var statusStore = new FakeStatusStore();
+        var readingStore = new FakeReadingStore();
+        using var readingEvents = new WeatherReadingEventBus();
+
+        var pipeline = new TelemetryPipeline(
+            readingStore,
+            new FakeAlertStore(),
+            Array.Empty<IWeatherRule>(),
+            new TelemetryEnricher(new TelemetryValidator()),
+            new FakeFallbackWriter(),
+            readingEvents,
+            NullLogger<TelemetryPipeline>.Instance
+        );
+
+        using var limiter = new AdapterConcurrencyLimiter(1);
+        var worker = new AdapterWorker(
+            options,
+            acquisition,
+            device,
+            pipeline,
+            limiter,
+            statusStore,
+            sensorFactory,
+            NullLogger<AdapterWorker>.Instance
+        );
+
+        await RunWorkerUntilReadingAsync(worker, readingStore, cancellationToken);
+
+        await Assert.That(sensorFactory.Sensor.ReadCount).IsGreaterThan(1);
+        await Assert.That(sensorFactory.Sensor.ReinitializeCount).IsEqualTo(1);
         await Assert.That(statusStore.Statuses[^1].State).IsEqualTo(SensorState.Healthy);
     }
 

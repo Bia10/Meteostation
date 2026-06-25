@@ -25,11 +25,16 @@ public sealed class AdapterWorker : IAdapterWorker
     private readonly II2cWeatherSensor[] _sensors;
     private readonly long[] _sampleIndexes;
     private readonly int[] _consecutiveFailures;
+    private readonly int[] _recoveryDelayPolls;
+    private readonly bool[] _recoveredAfterFailure;
     private readonly uint _configuredI2cFrequencyKHz;
     private readonly int _warmupSamples;
 
+    private const int MaximumRecoveryDelayPolls = 30;
     private static readonly TimeSpan I2cBusSettleDelay = TimeSpan.FromMilliseconds(20);
     private static readonly uint[] RecoveryI2cFrequencyKHz = I2cBusModes.RecoveryFrequenciesKHz;
+    private static readonly Lock RecoveryRateCacheLock = new();
+    private static readonly Dictionary<uint, uint[]> RecoveryRateCache = new();
 
     public uint ActiveI2cFrequencyKHz => _device.I2cBusFrequencyKbps;
 
@@ -57,6 +62,8 @@ public sealed class AdapterWorker : IAdapterWorker
         _sensors = CreateSensors(_device, options);
         _sampleIndexes = new long[_sensors.Length];
         _consecutiveFailures = new int[_sensors.Length];
+        _recoveryDelayPolls = new int[_sensors.Length];
+        _recoveredAfterFailure = new bool[_sensors.Length];
         int periodMs = options.PeriodMs ?? acquisition.DefaultPeriodMs;
         _warmupSamples = acquisition.WarmupSeconds <= 0 ? 0 : Math.Max(1, acquisition.WarmupSeconds * 1000 / periodMs);
     }
@@ -198,7 +205,7 @@ public sealed class AdapterWorker : IAdapterWorker
                 $"Sensor {sensor.Endpoint.StationId} initialized on adapter {sensor.Endpoint.AdapterSerial} address 0x{sensor.Endpoint.I2cAddress:X2}"
             );
 
-            _consecutiveFailures[index] = 0;
+            ClearRecoveryState(index);
             await UpsertHealthyStatusAsync(sensor, cancellationToken);
             return;
         }
@@ -423,43 +430,70 @@ public sealed class AdapterWorker : IAdapterWorker
 
     private static uint[] GetI2cRecoveryRates(uint startingFrequencyKHz)
     {
-        var rates = new uint[RecoveryI2cFrequencyKHz.Length + 1];
+        lock (RecoveryRateCacheLock)
+        {
+            if (RecoveryRateCache.TryGetValue(startingFrequencyKHz, out var cachedRates))
+            {
+                return cachedRates;
+            }
+
+            var rates = CreateI2cRecoveryRates(startingFrequencyKHz);
+            RecoveryRateCache[startingFrequencyKHz] = rates;
+            return rates;
+        }
+    }
+
+    private static uint[] CreateI2cRecoveryRates(uint startingFrequencyKHz)
+    {
+        Span<uint> rates = stackalloc uint[RecoveryI2cFrequencyKHz.Length + 1];
         int count = 0;
 
-        AddRate(startingFrequencyKHz);
+        count = AddUniqueI2cRate(rates, count, startingFrequencyKHz);
         for (int i = 0; i < RecoveryI2cFrequencyKHz.Length; i++)
         {
             uint recoveryRate = RecoveryI2cFrequencyKHz[i];
             if (recoveryRate < startingFrequencyKHz)
             {
-                AddRate(recoveryRate);
+                count = AddUniqueI2cRate(rates, count, recoveryRate);
             }
         }
 
-        Array.Resize(ref rates, count);
-        return rates;
+        return rates[..count].ToArray();
+    }
 
-        void AddRate(uint rate)
+    private static int AddUniqueI2cRate(Span<uint> rates, int count, uint rate)
+    {
+        for (int i = 0; i < count; i++)
         {
-            for (int i = 0; i < count; i++)
+            if (rates[i] == rate)
             {
-                if (rates[i] == rate)
-                {
-                    return;
-                }
+                return count;
             }
-
-            rates[count++] = rate;
         }
+
+        rates[count++] = rate;
+        return count;
     }
 
     private async ValueTask PollSensorAsync(int index, CancellationToken cancellationToken)
     {
         var sensor = _sensors[index];
 
-        if (_consecutiveFailures[index] > 0 && !await TryRecoverSensorAsync(index, sensor, cancellationToken))
+        if (_consecutiveFailures[index] > 0)
         {
-            return;
+            if (_recoveredAfterFailure[index])
+            {
+                _recoveredAfterFailure[index] = false;
+            }
+            else if (_recoveryDelayPolls[index] > 0)
+            {
+                _recoveryDelayPolls[index]--;
+                return;
+            }
+            else if (!await TryRecoverSensorAsync(index, sensor, cancellationToken))
+            {
+                return;
+            }
         }
 
         var result = await sensor.ReadAsync(cancellationToken);
@@ -503,6 +537,8 @@ public sealed class AdapterWorker : IAdapterWorker
         );
         if (recovery.Success)
         {
+            _recoveryDelayPolls[index] = 0;
+            _recoveredAfterFailure[index] = false;
             return true;
         }
 
@@ -521,6 +557,7 @@ public sealed class AdapterWorker : IAdapterWorker
         }
 
         _consecutiveFailures[index]++;
+        ScheduleRecoveryRetry(index);
         await UpsertOfflineStatusAsync(
             sensor,
             _consecutiveFailures[index],
@@ -534,6 +571,25 @@ public sealed class AdapterWorker : IAdapterWorker
 
     private static bool ShouldLogRecoveryWarning(int consecutiveFailureAttempt) =>
         consecutiveFailureAttempt <= 3 || consecutiveFailureAttempt % 10 == 0;
+
+    private static int CalculateRecoveryDelayPolls(int consecutiveFailures)
+    {
+        int exponent = Math.Clamp(consecutiveFailures - 1, 0, 5);
+        return Math.Min(1 << exponent, MaximumRecoveryDelayPolls);
+    }
+
+    private void ScheduleRecoveryRetry(int index)
+    {
+        _recoveredAfterFailure[index] = false;
+        _recoveryDelayPolls[index] = CalculateRecoveryDelayPolls(_consecutiveFailures[index]);
+    }
+
+    private void ClearRecoveryState(int index)
+    {
+        _consecutiveFailures[index] = 0;
+        _recoveryDelayPolls[index] = 0;
+        _recoveredAfterFailure[index] = false;
+    }
 
     private async ValueTask RecordSuccessfulReadAsync(
         int index,
@@ -549,7 +605,7 @@ public sealed class AdapterWorker : IAdapterWorker
         tags.Add("station_id", sensor.Endpoint.StationId);
         MeteoMeters.Readings.Add(1, in tags);
 
-        _consecutiveFailures[index] = 0;
+        ClearRecoveryState(index);
         await UpsertHealthyStatusAsync(sensor, cancellationToken);
     }
 
@@ -579,17 +635,33 @@ public sealed class AdapterWorker : IAdapterWorker
         MeteoMeters.ReadFailures.Add(1, in tags);
 
         _consecutiveFailures[index]++;
+        _recoveredAfterFailure[index] = false;
         await UpsertOfflineStatusAsync(sensor, _consecutiveFailures[index], error.Message, cancellationToken);
 
+        bool shouldLogWarning = ShouldLogRecoveryWarning(_consecutiveFailures[index]);
         var recovery = await TryOpenSensorWithBusFallbackAsync(
             sensor,
             reinitialize: true,
-            resetControllerOnFailure: ShouldLogRecoveryWarning(_consecutiveFailures[index]),
+            resetControllerOnFailure: shouldLogWarning,
             cancellationToken
         );
-        if (!recovery.Success)
+        if (recovery.Success)
         {
-            string errorMessage = recovery.Error?.Message ?? "Unknown reinitialization failure.";
+            _recoveryDelayPolls[index] = 0;
+            _recoveredAfterFailure[index] = true;
+            return;
+        }
+
+        ScheduleRecoveryRetry(index);
+        string errorMessage = recovery.Error?.Message ?? "Unknown reinitialization failure.";
+        if (shouldLogWarning)
+        {
+            _logger.ZLogWarning(
+                $"Reinitialization failed for {sensor.Endpoint.StationId} on {sensor.Endpoint.AdapterSerial}: {errorMessage}"
+            );
+        }
+        else
+        {
             _logger.ZLogDebug(
                 $"Reinitialization failed for {sensor.Endpoint.StationId} on {sensor.Endpoint.AdapterSerial}: {errorMessage}"
             );
