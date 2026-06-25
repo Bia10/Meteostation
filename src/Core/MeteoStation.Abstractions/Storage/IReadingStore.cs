@@ -28,6 +28,9 @@ public interface IReadingStore
         CancellationToken cancellationToken
     ) => QueryAsync(stationId, fromUtc, toUtc, targetSamples, cancellationToken);
 
+    ValueTask<ReadingQueryResult> QueryAsync(ReadingQuery query, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Paged reading queries are not supported by this store.");
+
     ValueTask<(double PressureHPa, DateTimeOffset ObservedAtUtc)?> GetClosestPressureReadingAsync(
         string stationId,
         DateTimeOffset targetTime,
@@ -35,3 +38,22 @@ public interface IReadingStore
         CancellationToken cancellationToken
     );
 }
+
+public readonly record struct ReadingQuery(
+    string? StationId,
+    DateTimeOffset FromUtc,
+    DateTimeOffset ToUtc,
+    int Skip,
+    int Limit,
+    ReadingQuality? Quality,
+    double? MinTemperatureC,
+    double? MaxTemperatureC,
+    double? MinHumidityPercent,
+    double? MaxHumidityPercent,
+    double? MinPressureHPa,
+    double? MaxPressureHPa,
+    double? MinGasResistanceOhms,
+    double? MaxGasResistanceOhms
+);
+
+public readonly record struct ReadingQueryResult(ProcessedWeatherReading[] Rows, int TotalCount);

@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using MeteoStation.Abstractions.Hardware;
 using MeteoStation.Abstractions.Rules;
 using MeteoStation.Abstractions.Status;
+using MeteoStation.Abstractions.Storage;
 using MeteoStation.Abstractions.Telemetry;
 using MeteoStation.Configuration;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -397,6 +398,169 @@ CREATE TABLE weather_readings (
     }
 
     [Test]
+    public async Task PagedReadingQueryAsync_ShouldFilterCountAndReturnRequestedPage(
+        CancellationToken cancellationToken
+    )
+    {
+        await _initializer.InitializeAsync(cancellationToken);
+        var readingStore = new SqliteReadingStore(_factory, _initializer);
+        var start = new DateTimeOffset(2026, 6, 21, 10, 0, 0, TimeSpan.Zero);
+
+        for (int i = 0; i < 6; i++)
+        {
+            ReadingQuality quality = i == 4 ? ReadingQuality.Suspicious : ReadingQuality.Good;
+            await readingStore.AppendAsync(
+                CreateReading("station_a", start.AddMinutes(i), i) with
+                {
+                    TemperatureC = 20.0 + i,
+                    Quality = quality,
+                },
+                cancellationToken
+            );
+        }
+
+        await readingStore.AppendAsync(CreateReading("station_b", start.AddMinutes(6), 6), cancellationToken);
+
+        var result = await readingStore.QueryAsync(
+            new ReadingQuery(
+                "station_a",
+                start,
+                start.AddMinutes(10),
+                Skip: 1,
+                Limit: 2,
+                Quality: ReadingQuality.Good,
+                MinTemperatureC: 22.0,
+                MaxTemperatureC: null,
+                MinHumidityPercent: null,
+                MaxHumidityPercent: null,
+                MinPressureHPa: null,
+                MaxPressureHPa: null,
+                MinGasResistanceOhms: null,
+                MaxGasResistanceOhms: null
+            ),
+            cancellationToken
+        );
+
+        await Assert.That(result.TotalCount).IsEqualTo(3);
+        await Assert.That(result.Rows).Count().IsEqualTo(2);
+        await Assert.That(result.Rows[0].SampleIndex).IsEqualTo(3);
+        await Assert.That(result.Rows[1].SampleIndex).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task ClosestPressureReadingAsync_ShouldUseNearestIndexedCandidate(CancellationToken cancellationToken)
+    {
+        await _initializer.InitializeAsync(cancellationToken);
+        var readingStore = new SqliteReadingStore(_factory, _initializer);
+        var target = new DateTimeOffset(2026, 6, 21, 10, 0, 0, TimeSpan.Zero);
+
+        await readingStore.AppendAsync(CreateReading("station_a", target.AddMinutes(-10), 1), cancellationToken);
+        await readingStore.AppendAsync(CreateReading("station_a", target.AddMinutes(-2), 2), cancellationToken);
+        await readingStore.AppendAsync(CreateReading("station_a", target.AddMinutes(3), 3), cancellationToken);
+        await readingStore.AppendAsync(CreateReading("station_a", target.AddMinutes(12), 4), cancellationToken);
+        await readingStore.AppendAsync(CreateReading("station_b", target.AddMinutes(1), 5), cancellationToken);
+
+        var closest = await readingStore.GetClosestPressureReadingAsync(
+            "station_a",
+            target,
+            TimeSpan.FromMinutes(15),
+            cancellationToken
+        );
+
+        await Assert.That(closest).IsNotNull();
+        await Assert.That(closest!.Value.ObservedAtUtc).IsEqualTo(target.AddMinutes(-2));
+    }
+
+    [Test]
+    public async Task PagedAlertAndFailureQueries_ShouldFilterCountAndPage(CancellationToken cancellationToken)
+    {
+        await _initializer.InitializeAsync(cancellationToken);
+        var alertStore = new SqliteAlertStore(_factory);
+        var statusStore = new SqliteStatusStore(_factory);
+        var failureStore = new SqliteFailureStore(_factory);
+        var start = new DateTimeOffset(2026, 6, 21, 10, 0, 0, TimeSpan.Zero);
+
+        await alertStore.AppendAsync(
+            new AlertEvent(0, "station_a", start.AddMinutes(1), AlertSeverity.Warning, "TempRule", "warm room", 1, 2),
+            cancellationToken
+        );
+        await alertStore.AppendAsync(
+            new AlertEvent(0, "station_a", start.AddMinutes(2), AlertSeverity.Warning, "TempRule", "hot room", 3, 4),
+            cancellationToken
+        );
+        await alertStore.AppendAsync(
+            new AlertEvent(0, "station_a", start.AddMinutes(3), AlertSeverity.Critical, "TempRule", "hot room", 5, 6),
+            cancellationToken
+        );
+
+        var alertResult = await alertStore.QueryAsync(
+            new AlertEventQuery(
+                "station_a",
+                start,
+                start.AddMinutes(10),
+                Skip: 1,
+                Limit: 1,
+                Severity: AlertSeverity.Warning,
+                RuleContains: "temp",
+                MessageContains: "room"
+            ),
+            cancellationToken
+        );
+
+        await Assert.That(alertResult.TotalCount).IsEqualTo(2);
+        await Assert.That(alertResult.Rows).Count().IsEqualTo(1);
+        await Assert.That(alertResult.Rows[0].Message).IsEqualTo("warm room");
+
+        await statusStore.UpsertAsync(
+            new SensorStatus(
+                "station_a",
+                "serial123",
+                Bme680Hardware.PrimaryI2cAddress,
+                start.AddMinutes(1),
+                null,
+                start.AddMinutes(1),
+                "Sensor not detected on I2C bus",
+                1,
+                SensorState.Offline
+            ),
+            cancellationToken
+        );
+        await statusStore.UpsertAsync(
+            new SensorStatus(
+                "station_a",
+                "serial123",
+                Bme680Hardware.PrimaryI2cAddress,
+                start.AddMinutes(2),
+                null,
+                start.AddMinutes(2),
+                "Sensor read timeout",
+                10,
+                SensorState.Offline
+            ),
+            cancellationToken
+        );
+
+        var failureResult = await failureStore.QueryAsync(
+            new FailureEventQuery(
+                "station_a",
+                start,
+                start.AddMinutes(10),
+                Skip: 0,
+                Limit: 1,
+                State: SensorState.Offline,
+                CategoryContains: "offline",
+                MessageContains: "sensor",
+                AdapterSerialContains: "serial"
+            ),
+            cancellationToken
+        );
+
+        await Assert.That(failureResult.TotalCount).IsEqualTo(2);
+        await Assert.That(failureResult.Rows).Count().IsEqualTo(1);
+        await Assert.That(failureResult.Rows[0].ConsecutiveFailures).IsEqualTo(10);
+    }
+
+    [Test]
     public async Task QueryChartAsync_ShouldSampleAcrossRangeAndKeepNewest(CancellationToken cancellationToken)
     {
         await _initializer.InitializeAsync(cancellationToken);
@@ -427,6 +591,31 @@ CREATE TABLE weather_readings (
         await Assert.That(chartRows.Any(row => row.ObservedAtUtc == start.AddMinutes(5))).IsTrue();
         await Assert.That(chartRows.Any(row => row.ObservedAtUtc == start.AddMinutes(10))).IsTrue();
         await Assert.That(chartRows.Any(row => row.ObservedAtUtc == start.AddMinutes(15))).IsTrue();
+    }
+
+    [Test]
+    public async Task QueryChartAsync_ShouldCapSamplesToRenderedPointBudget(CancellationToken cancellationToken)
+    {
+        const int expectedMaximumChartSamples = 1_802;
+
+        await _initializer.InitializeAsync(cancellationToken);
+        var readingStore = new SqliteReadingStore(_factory, _initializer);
+        var start = new DateTimeOffset(2026, 6, 21, 10, 0, 0, TimeSpan.Zero);
+
+        SeedReadings("station_a", start, 1_850, TimeSpan.FromSeconds(1), cancellationToken);
+
+        var chartRows = await readingStore.QueryChartAsync(
+            "station_a",
+            start,
+            start.AddSeconds(1_850),
+            12_000,
+            cancellationToken
+        );
+
+        await Assert.That(chartRows.Length).IsLessThan(expectedMaximumChartSamples + 1);
+        await Assert.That(chartRows.Length).IsGreaterThan(1_000);
+        await Assert.That(chartRows[0].ObservedAtUtc).IsEqualTo(start);
+        await Assert.That(chartRows[^1].ObservedAtUtc).IsEqualTo(start.AddSeconds(1_849));
     }
 
     [Test]
@@ -980,6 +1169,66 @@ CREATE TABLE weather_readings (
             false,
             250.0
         );
+    }
+
+    private void SeedReadings(
+        string stationId,
+        DateTimeOffset start,
+        int count,
+        TimeSpan interval,
+        CancellationToken cancellationToken
+    )
+    {
+        using var connection = _factory.CreateOpen();
+        connection.ExecuteNonQuery("BEGIN TRANSACTION;");
+        try
+        {
+            using var command = connection.CreateCommand(
+                """
+INSERT INTO weather_readings
+(station_id, location, elevation_m, adapter_serial, adapter_name, sensor_kind, i2c_address, observed_at_utc, sample_index,
+ temperature_c, humidity_percent, pressure_hpa, gas_resistance_ohms, dew_point_c, absolute_humidity_g_m3,
+ gas_score_percent, pressure_trend_hpa_1h, read_duration_ms, fields, is_warmup, quality)
+VALUES
+($station_id, 'lab', NULL, 'serial123', 'ft232h', 'Bme680', $i2c_address, $observed_at_utc, $sample_index,
+ $temperature_c, 45.0, 1013.25, 50000.0, 11.0, 9.5,
+ 85.0, NULL, 250.0, $fields, 0, 'Good');
+"""
+            );
+
+            for (int i = 0; i < count; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                command.Parameters.Clear();
+                command.Parameters.Add("$station_id", stationId);
+                command.Parameters.Add("$i2c_address", Bme680Hardware.PrimaryI2cAddress);
+                command.Parameters.Add(
+                    "$observed_at_utc",
+                    start
+                        .AddTicks(interval.Ticks * i)
+                        .UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture)
+                );
+                command.Parameters.Add("$sample_index", i);
+                command.Parameters.Add("$temperature_c", 20.0 + i);
+                command.Parameters.Add(
+                    "$fields",
+                    (int)(
+                        ReadingFieldFlags.Temperature
+                        | ReadingFieldFlags.Humidity
+                        | ReadingFieldFlags.Pressure
+                        | ReadingFieldFlags.GasResistance
+                    )
+                );
+                command.ExecuteNonQuery();
+            }
+
+            connection.ExecuteNonQuery("COMMIT;");
+        }
+        catch
+        {
+            connection.ExecuteNonQuery("ROLLBACK;");
+            throw;
+        }
     }
 
     private static bool HasColumn(CsSqlite.SqliteConnection connection, string tableName, string columnName)

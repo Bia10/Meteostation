@@ -14,7 +14,9 @@ public sealed class SqliteConnectionFactory(
         options.Value.ConnectionString,
         pathContext?.DataRootPath
     );
+    private readonly System.Threading.Lock _databaseDirectoryInitializationLock = new();
     private readonly System.Threading.Lock _journalModeInitializationLock = new();
+    private bool _databaseDirectoryEnsured;
     private bool _journalModeInitialized;
 
     public SqliteConnection Create()
@@ -69,10 +71,25 @@ public sealed class SqliteConnectionFactory(
             return;
         }
 
-        string? databaseDirectoryPath = Path.GetDirectoryName(_settings.DatabasePath);
-        if (!string.IsNullOrWhiteSpace(databaseDirectoryPath))
+        if (Volatile.Read(ref _databaseDirectoryEnsured))
         {
-            Directory.CreateDirectory(databaseDirectoryPath);
+            return;
+        }
+
+        lock (_databaseDirectoryInitializationLock)
+        {
+            if (_databaseDirectoryEnsured)
+            {
+                return;
+            }
+
+            string? databaseDirectoryPath = Path.GetDirectoryName(_settings.DatabasePath);
+            if (!string.IsNullOrWhiteSpace(databaseDirectoryPath))
+            {
+                Directory.CreateDirectory(databaseDirectoryPath);
+            }
+
+            Volatile.Write(ref _databaseDirectoryEnsured, true);
         }
     }
 }

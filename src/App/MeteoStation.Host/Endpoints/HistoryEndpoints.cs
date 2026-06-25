@@ -59,19 +59,56 @@ public static class HistoryEndpoints
 
                 DateTimeOffset to = DateTimeOffset.UtcNow;
                 DateTimeOffset from = to - span;
+                int requestedPage = HostListOptions.NormalizePage(page);
+                int skip = HostListOptions.CalculateSkip(requestedPage, normalizedCount);
 
-                var rows = await readings.QueryAsync(
-                    normalizedStationId,
-                    from,
-                    to,
-                    ReadingRange.GetChartQueryLimit(normalizedRange),
+                var queryResult = await readings.QueryAsync(
+                    new ReadingQuery(
+                        normalizedStationId,
+                        from,
+                        to,
+                        skip,
+                        normalizedCount,
+                        normalizedQuality,
+                        filters.Temperature.Min,
+                        filters.Temperature.Max,
+                        filters.Humidity.Min,
+                        filters.Humidity.Max,
+                        filters.Pressure.Min,
+                        filters.Pressure.Max,
+                        filters.Gas.Min,
+                        filters.Gas.Max
+                    ),
                     ct
                 );
-                int totalCount = CountMatchingRows(rows, filters, ct);
+                int totalCount = queryResult.TotalCount;
                 int totalPages = totalCount == 0 ? 1 : (int)Math.Ceiling((double)totalCount / normalizedCount);
-                int normalizedPage = Math.Clamp(page ?? 1, 1, totalPages);
-                int skip = (normalizedPage - 1) * normalizedCount;
-                StationLatestView[] views = BuildPageViews(rows, filters, skip, normalizedCount, ct);
+                int normalizedPage = Math.Clamp(requestedPage, 1, totalPages);
+                if (normalizedPage != requestedPage && totalCount > 0)
+                {
+                    skip = HostListOptions.CalculateSkip(normalizedPage, normalizedCount);
+                    queryResult = await readings.QueryAsync(
+                        new ReadingQuery(
+                            normalizedStationId,
+                            from,
+                            to,
+                            skip,
+                            normalizedCount,
+                            normalizedQuality,
+                            filters.Temperature.Min,
+                            filters.Temperature.Max,
+                            filters.Humidity.Min,
+                            filters.Humidity.Max,
+                            filters.Pressure.Min,
+                            filters.Pressure.Max,
+                            filters.Gas.Min,
+                            filters.Gas.Max
+                        ),
+                        ct
+                    );
+                }
+
+                StationLatestView[] views = BuildPageViews(queryResult.Rows, ct);
                 int firstItemNumber = totalCount == 0 ? 0 : skip + 1;
                 int lastItemNumber = totalCount == 0 ? 0 : skip + views.Length;
 
@@ -136,77 +173,18 @@ public static class HistoryEndpoints
     private static double? NormalizeNumber(double? value) =>
         value is double number && double.IsFinite(number) ? number : null;
 
-    private static int CountMatchingRows(
+    private static StationLatestView[] BuildPageViews(
         ProcessedWeatherReading[] rows,
-        HistoryFilters filters,
         CancellationToken cancellationToken
     )
     {
-        int total = 0;
+        var views = new StationLatestView[rows.Length];
         for (int rowIndex = 0; rowIndex < rows.Length; rowIndex++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (MatchesFilters(in rows[rowIndex], filters))
-            {
-                total++;
-            }
+            views[rowIndex] = ViewMapping.ToView(in rows[rowIndex]);
         }
 
-        return total;
-    }
-
-    private static StationLatestView[] BuildPageViews(
-        ProcessedWeatherReading[] rows,
-        HistoryFilters filters,
-        int skip,
-        int count,
-        CancellationToken cancellationToken
-    )
-    {
-        var views = new StationLatestView[count];
-        int viewCount = 0;
-        int matchIndex = 0;
-        for (int rowIndex = 0; rowIndex < rows.Length && viewCount < count; rowIndex++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!MatchesFilters(in rows[rowIndex], filters))
-            {
-                continue;
-            }
-
-            if (matchIndex >= skip)
-            {
-                views[viewCount] = ViewMapping.ToView(in rows[rowIndex]);
-                viewCount++;
-            }
-
-            matchIndex++;
-        }
-
-        if (viewCount == views.Length)
-        {
-            return views;
-        }
-
-        Array.Resize(ref views, viewCount);
         return views;
-    }
-
-    private static bool MatchesFilters(in ProcessedWeatherReading row, HistoryFilters filters) =>
-        (filters.Quality is null || row.Quality == filters.Quality)
-        && MatchesValue(row.HasTemperature, row.TemperatureC, filters.Temperature)
-        && MatchesValue(row.HasHumidity, row.HumidityPercent, filters.Humidity)
-        && MatchesValue(row.HasPressure, row.PressureHPa, filters.Pressure)
-        && MatchesValue(row.HasGasResistance, row.GasResistanceOhms, filters.Gas);
-
-    private static bool MatchesValue(bool hasValue, double value, HistoryFilterRange filter)
-    {
-        if (filter.Min is null && filter.Max is null)
-            return true;
-
-        if (!hasValue)
-            return false;
-
-        return (filter.Min is null || value >= filter.Min.Value) && (filter.Max is null || value <= filter.Max.Value);
     }
 }

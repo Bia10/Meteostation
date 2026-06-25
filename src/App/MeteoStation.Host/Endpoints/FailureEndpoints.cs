@@ -45,38 +45,48 @@ public static class FailureEndpoints
 
                 DateTimeOffset to = DateTimeOffset.UtcNow;
                 DateTimeOffset from = to - span;
-                var failures = await failureStore.QueryAsync(
-                    normalizedStationId,
-                    from,
-                    to,
-                    ReadingRange.GetChartQueryLimit(normalizedRange),
+                int requestedPage = HostListOptions.NormalizePage(page);
+                int skip = HostListOptions.CalculateSkip(requestedPage, normalizedCount);
+                var queryResult = await failureStore.QueryAsync(
+                    new FailureEventQuery(
+                        normalizedStationId,
+                        from,
+                        to,
+                        skip,
+                        normalizedCount,
+                        normalizedState,
+                        normalizedCategory,
+                        normalizedMessage,
+                        normalizedAdapterSerial
+                    ),
                     ct
                 );
                 IReadOnlyDictionary<string, StationDisplayNames> stationDisplayNames = StationDisplayLookup.Create(
                     await readings.GetLatestForAllStationsAsync(ct)
                 );
-                int totalCount = CountMatchingRows(
-                    failures,
-                    normalizedState,
-                    normalizedCategory,
-                    normalizedMessage,
-                    normalizedAdapterSerial,
-                    ct
-                );
+                int totalCount = queryResult.TotalCount;
                 int totalPages = totalCount == 0 ? 1 : (int)Math.Ceiling((double)totalCount / normalizedCount);
-                int normalizedPage = Math.Clamp(page ?? 1, 1, totalPages);
-                int skip = (normalizedPage - 1) * normalizedCount;
-                FailureEventView[] views = BuildPageViews(
-                    failures,
-                    stationDisplayNames,
-                    normalizedState,
-                    normalizedCategory,
-                    normalizedMessage,
-                    normalizedAdapterSerial,
-                    skip,
-                    normalizedCount,
-                    ct
-                );
+                int normalizedPage = Math.Clamp(requestedPage, 1, totalPages);
+                if (normalizedPage != requestedPage && totalCount > 0)
+                {
+                    skip = HostListOptions.CalculateSkip(normalizedPage, normalizedCount);
+                    queryResult = await failureStore.QueryAsync(
+                        new FailureEventQuery(
+                            normalizedStationId,
+                            from,
+                            to,
+                            skip,
+                            normalizedCount,
+                            normalizedState,
+                            normalizedCategory,
+                            normalizedMessage,
+                            normalizedAdapterSerial
+                        ),
+                        ct
+                    );
+                }
+
+                FailureEventView[] views = BuildPageViews(queryResult.Rows, stationDisplayNames, ct);
                 int firstItemNumber = totalCount == 0 ? 0 : skip + 1;
                 int lastItemNumber = totalCount == 0 ? 0 : skip + views.Length;
 
@@ -123,84 +133,28 @@ public static class FailureEndpoints
         return null;
     }
 
-    private static int CountMatchingRows(
-        FailureEvent[] failures,
-        SensorState? state,
-        string? category,
-        string? message,
-        string? adapterSerial,
-        CancellationToken cancellationToken
-    )
-    {
-        int total = 0;
-        for (int failureIndex = 0; failureIndex < failures.Length; failureIndex++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (MatchesFilters(in failures[failureIndex], state, category, message, adapterSerial))
-            {
-                total++;
-            }
-        }
-
-        return total;
-    }
-
     private static FailureEventView[] BuildPageViews(
         FailureEvent[] failures,
         IReadOnlyDictionary<string, StationDisplayNames> stationDisplayNames,
-        SensorState? state,
-        string? category,
-        string? message,
-        string? adapterSerial,
-        int skip,
-        int count,
         CancellationToken cancellationToken
     )
     {
-        var views = new List<FailureEventView>(count);
-        int matchIndex = 0;
-        for (int failureIndex = 0; failureIndex < failures.Length && views.Count < count; failureIndex++)
+        var views = new FailureEventView[failures.Length];
+        for (int failureIndex = 0; failureIndex < failures.Length; failureIndex++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!MatchesFilters(in failures[failureIndex], state, category, message, adapterSerial))
-            {
-                continue;
-            }
-
-            if (matchIndex >= skip)
-            {
-                views.Add(
-                    ToView(
-                        in failures[failureIndex],
-                        StationDisplayLookup.Resolve(
-                            stationDisplayNames,
-                            failures[failureIndex].StationId,
-                            failures[failureIndex].AdapterSerial
-                        )
-                    )
-                );
-            }
-
-            matchIndex++;
+            views[failureIndex] = ToView(
+                in failures[failureIndex],
+                StationDisplayLookup.Resolve(
+                    stationDisplayNames,
+                    failures[failureIndex].StationId,
+                    failures[failureIndex].AdapterSerial
+                )
+            );
         }
 
-        return [.. views];
+        return views;
     }
-
-    private static bool MatchesFilters(
-        in FailureEvent failure,
-        SensorState? state,
-        string? category,
-        string? message,
-        string? adapterSerial
-    ) =>
-        (state is null || failure.State == state)
-        && MatchesText(failure.Category, category)
-        && MatchesText(failure.Message, message)
-        && MatchesText(failure.AdapterSerial, adapterSerial);
-
-    private static bool MatchesText(string value, string? filter) =>
-        filter is null || value.Contains(filter, StringComparison.OrdinalIgnoreCase);
 
     private static FailureEventView ToView(in FailureEvent failure, StationDisplayNames displayNames)
     {

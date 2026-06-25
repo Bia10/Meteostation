@@ -39,31 +39,47 @@ public static class AlertEndpoints
 
                 DateTimeOffset to = DateTimeOffset.UtcNow;
                 DateTimeOffset from = to - span;
+                int requestedPage = HostListOptions.NormalizePage(page);
+                int skip = HostListOptions.CalculateSkip(requestedPage, normalizedCount);
 
-                var rows = await alertStore.QueryAsync(
-                    normalizedStationId,
-                    from,
-                    to,
-                    ReadingRange.GetChartQueryLimit(normalizedRange),
+                var queryResult = await alertStore.QueryAsync(
+                    new AlertEventQuery(
+                        normalizedStationId,
+                        from,
+                        to,
+                        skip,
+                        normalizedCount,
+                        normalizedSeverity,
+                        normalizedRule,
+                        normalizedMessage
+                    ),
                     ct
                 );
                 IReadOnlyDictionary<string, StationDisplayNames> stationDisplayNames = StationDisplayLookup.Create(
                     await readings.GetLatestForAllStationsAsync(ct)
                 );
-                int totalCount = CountMatchingRows(rows, normalizedSeverity, normalizedRule, normalizedMessage, ct);
+                int totalCount = queryResult.TotalCount;
                 int totalPages = totalCount == 0 ? 1 : (int)Math.Ceiling((double)totalCount / normalizedCount);
-                int normalizedPage = Math.Clamp(page ?? 1, 1, totalPages);
-                int skip = (normalizedPage - 1) * normalizedCount;
-                AlertView[] views = BuildPageViews(
-                    rows,
-                    stationDisplayNames,
-                    normalizedSeverity,
-                    normalizedRule,
-                    normalizedMessage,
-                    skip,
-                    normalizedCount,
-                    ct
-                );
+                int normalizedPage = Math.Clamp(requestedPage, 1, totalPages);
+                if (normalizedPage != requestedPage && totalCount > 0)
+                {
+                    skip = HostListOptions.CalculateSkip(normalizedPage, normalizedCount);
+                    queryResult = await alertStore.QueryAsync(
+                        new AlertEventQuery(
+                            normalizedStationId,
+                            from,
+                            to,
+                            skip,
+                            normalizedCount,
+                            normalizedSeverity,
+                            normalizedRule,
+                            normalizedMessage
+                        ),
+                        ct
+                    );
+                }
+
+                AlertView[] views = BuildPageViews(queryResult.Rows, stationDisplayNames, ct);
                 int firstItemNumber = totalCount == 0 ? 0 : skip + 1;
                 int lastItemNumber = totalCount == 0 ? 0 : skip + views.Length;
 
@@ -109,69 +125,22 @@ public static class AlertEndpoints
         return null;
     }
 
-    private static int CountMatchingRows(
-        AlertEvent[] rows,
-        AlertSeverity? severity,
-        string? rule,
-        string? message,
-        CancellationToken cancellationToken
-    )
-    {
-        int total = 0;
-        for (int rowIndex = 0; rowIndex < rows.Length; rowIndex++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (MatchesFilters(in rows[rowIndex], severity, rule, message))
-            {
-                total++;
-            }
-        }
-
-        return total;
-    }
-
     private static AlertView[] BuildPageViews(
         AlertEvent[] rows,
         IReadOnlyDictionary<string, StationDisplayNames> stationDisplayNames,
-        AlertSeverity? severity,
-        string? rule,
-        string? message,
-        int skip,
-        int count,
         CancellationToken cancellationToken
     )
     {
-        var views = new List<AlertView>(count);
-        int matchIndex = 0;
-        for (int rowIndex = 0; rowIndex < rows.Length && views.Count < count; rowIndex++)
+        var views = new AlertView[rows.Length];
+        for (int rowIndex = 0; rowIndex < rows.Length; rowIndex++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!MatchesFilters(in rows[rowIndex], severity, rule, message))
-            {
-                continue;
-            }
-
-            if (matchIndex >= skip)
-            {
-                views.Add(
-                    ViewMapping.ToView(
-                        in rows[rowIndex],
-                        StationDisplayLookup.Resolve(stationDisplayNames, rows[rowIndex].StationId).StationName
-                    )
-                );
-            }
-
-            matchIndex++;
+            views[rowIndex] = ViewMapping.ToView(
+                in rows[rowIndex],
+                StationDisplayLookup.Resolve(stationDisplayNames, rows[rowIndex].StationId).StationName
+            );
         }
 
-        return [.. views];
+        return views;
     }
-
-    private static bool MatchesFilters(in AlertEvent row, AlertSeverity? severity, string? rule, string? message) =>
-        (severity is null || row.Severity == severity)
-        && MatchesText(row.RuleName, rule)
-        && MatchesText(row.Message, message);
-
-    private static bool MatchesText(string value, string? filter) =>
-        filter is null || value.Contains(filter, StringComparison.OrdinalIgnoreCase);
 }

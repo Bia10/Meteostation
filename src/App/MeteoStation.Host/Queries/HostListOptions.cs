@@ -23,4 +23,17 @@ public static class HostListOptions
 
         return options.Default;
     }
+
+    public static int NormalizePage(int? requestedPage) => Math.Max(requestedPage ?? 1, 1);
+
+    public static int CalculateSkip(int page, int pageSize)
+    {
+        if (page <= 1)
+        {
+            return 0;
+        }
+
+        int pageOffset = page - 1;
+        return pageOffset > int.MaxValue / pageSize ? int.MaxValue : pageOffset * pageSize;
+    }
 }
