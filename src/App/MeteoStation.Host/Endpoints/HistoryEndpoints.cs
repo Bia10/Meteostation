@@ -9,8 +9,6 @@ namespace MeteoStation.Host.Endpoints;
 
 public static class HistoryEndpoints
 {
-    private const int DefaultCount = 50;
-
     private readonly record struct HistoryFilterRange(double? Min, double? Max);
 
     private readonly record struct HistoryFilters(
@@ -50,7 +48,7 @@ public static class HistoryEndpoints
                 string? normalizedStationId = string.IsNullOrWhiteSpace(stationId) ? null : stationId.Trim();
                 (TimeSpan span, string normalizedRange) = ReadingRange.Normalize(range);
                 ReadingQuality? normalizedQuality = NormalizeQuality(quality, out string normalizedQualityLabel);
-                int normalizedCount = NormalizeCount(count);
+                int normalizedCount = HostListOptions.NormalizePageSize(count, HostListOptions.History);
                 var filters = new HistoryFilters(
                     normalizedQuality,
                     NormalizeBounds(minTemp, maxTemp),
@@ -124,13 +122,6 @@ public static class HistoryEndpoints
         label = "all";
         return null;
     }
-
-    private static int NormalizeCount(int? count) =>
-        count switch
-        {
-            10 or 25 or 50 or 100 or 250 or 500 => count.Value,
-            _ => DefaultCount,
-        };
 
     private static HistoryFilterRange NormalizeBounds(double? min, double? max)
     {

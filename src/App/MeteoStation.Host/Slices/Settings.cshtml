@@ -29,7 +29,7 @@
             <label class="settings-field">
                 <span>Default period</span>
                 <div class="settings-control has-unit">
-                    <input type="number" name="defaultPeriodMs" min="250" max="600000" step="50" value="@Model.Settings.Acquisition.DefaultPeriodMs.ToString(CultureInfo.InvariantCulture)">
+                    <input type="number" name="defaultPeriodMs" min="@MeteoStationOptionLimits.AcquisitionPeriodMs.Min" max="@MeteoStationOptionLimits.AcquisitionPeriodMs.Max" step="@MeteoStationOptionLimits.AcquisitionPeriodMs.Step" value="@Model.Settings.Acquisition.DefaultPeriodMs.ToString(CultureInfo.InvariantCulture)">
                     <small>ms</small>
                 </div>
             </label>
@@ -47,20 +47,20 @@
             <label class="settings-field">
                 <span>Warmup</span>
                 <div class="settings-control has-unit">
-                    <input type="number" name="warmupSeconds" min="0" max="3600" step="5" value="@Model.Settings.Acquisition.WarmupSeconds.ToString(CultureInfo.InvariantCulture)">
+                    <input type="number" name="warmupSeconds" min="@MeteoStationOptionLimits.WarmupSeconds.Min" max="@MeteoStationOptionLimits.WarmupSeconds.Max" step="@MeteoStationOptionLimits.WarmupSeconds.Step" value="@Model.Settings.Acquisition.WarmupSeconds.ToString(CultureInfo.InvariantCulture)">
                     <small>s</small>
                 </div>
             </label>
             <label class="settings-field">
                 <span>Concurrent adapters</span>
                 <div class="settings-control">
-                    <input type="number" name="maxConcurrentAdapters" min="1" max="32" step="1" value="@Model.Settings.Acquisition.MaxConcurrentAdapters.ToString(CultureInfo.InvariantCulture)">
+                    <input type="number" name="maxConcurrentAdapters" min="@MeteoStationOptionLimits.MaxConcurrentAdapters.Min" max="@MeteoStationOptionLimits.MaxConcurrentAdapters.Max" step="@MeteoStationOptionLimits.MaxConcurrentAdapters.Step" value="@Model.Settings.Acquisition.MaxConcurrentAdapters.ToString(CultureInfo.InvariantCulture)">
                 </div>
             </label>
             <label class="settings-field">
                 <span>Retry interval</span>
                 <div class="settings-control has-unit">
-                    <input type="number" name="adapterRetrySeconds" min="1" max="3600" step="1" value="@Model.Settings.Acquisition.AdapterRetrySeconds.ToString(CultureInfo.InvariantCulture)">
+                    <input type="number" name="adapterRetrySeconds" min="@MeteoStationOptionLimits.AdapterRetrySeconds.Min" max="@MeteoStationOptionLimits.AdapterRetrySeconds.Max" step="@MeteoStationOptionLimits.AdapterRetrySeconds.Step" value="@Model.Settings.Acquisition.AdapterRetrySeconds.ToString(CultureInfo.InvariantCulture)">
                     <small>s</small>
                 </div>
             </label>
@@ -73,14 +73,14 @@
             <label class="settings-field">
                 <span>Status cadence</span>
                 <div class="settings-control has-unit">
-                    <input type="number" name="statusSnapshotSeconds" min="1" max="3600" step="1" value="@Model.Settings.Ui.StatusSnapshotSeconds.ToString(CultureInfo.InvariantCulture)">
+                    <input type="number" name="statusSnapshotSeconds" min="@MeteoStationOptionLimits.LiveUiCadenceSeconds.Min" max="@MeteoStationOptionLimits.LiveUiCadenceSeconds.Max" step="@MeteoStationOptionLimits.LiveUiCadenceSeconds.Step" value="@Model.Settings.Ui.StatusSnapshotSeconds.ToString(CultureInfo.InvariantCulture)">
                     <small>s</small>
                 </div>
             </label>
             <label class="settings-field">
                 <span>Chart cadence</span>
                 <div class="settings-control has-unit">
-                    <input type="number" name="chartSnapshotSeconds" min="1" max="3600" step="1" value="@Model.Settings.Ui.ChartSnapshotSeconds.ToString(CultureInfo.InvariantCulture)">
+                    <input type="number" name="chartSnapshotSeconds" min="@MeteoStationOptionLimits.LiveUiCadenceSeconds.Min" max="@MeteoStationOptionLimits.LiveUiCadenceSeconds.Max" step="@MeteoStationOptionLimits.LiveUiCadenceSeconds.Step" value="@Model.Settings.Ui.ChartSnapshotSeconds.ToString(CultureInfo.InvariantCulture)">
                     <small>s</small>
                 </div>
             </label>
@@ -116,7 +116,7 @@
                     <label class="settings-field">
                         <span>Period</span>
                         <div class="settings-control has-unit">
-                            <input type="number" name="adapter_@(i)_periodMs" min="250" max="600000" step="50" value="@OptionalInt(adapter.PeriodMs)">
+                            <input type="number" name="adapter_@(i)_periodMs" min="@MeteoStationOptionLimits.AcquisitionPeriodMs.Min" max="@MeteoStationOptionLimits.AcquisitionPeriodMs.Max" step="@MeteoStationOptionLimits.AcquisitionPeriodMs.Step" value="@OptionalInt(adapter.PeriodMs)">
                             <small>ms</small>
                         </div>
                     </label>
@@ -131,28 +131,28 @@
             <label class="settings-field">
                 <span>Frost warning</span>
                 <div class="settings-control has-unit">
-                    <input type="number" name="frostWarningC" min="-80" max="80" step="0.1" value="@Model.Settings.Rules.FrostWarningC.ToString("0.###", CultureInfo.InvariantCulture)">
+                    <input type="number" name="frostWarningC" min="@MeteoStationOptionLimits.FrostWarningC.Min" max="@MeteoStationOptionLimits.FrostWarningC.Max" step="@MeteoStationOptionLimits.FrostWarningC.Step" value="@Model.Settings.Rules.FrostWarningC.ToString("0.###", CultureInfo.InvariantCulture)">
                     <small>°C</small>
                 </div>
             </label>
             <label class="settings-field">
                 <span>High humidity</span>
                 <div class="settings-control has-unit">
-                    <input type="number" name="highHumidityPercent" min="0" max="100" step="0.1" value="@Model.Settings.Rules.HighHumidityPercent.ToString("0.###", CultureInfo.InvariantCulture)">
+                    <input type="number" name="highHumidityPercent" min="@MeteoStationOptionLimits.HighHumidityPercent.Min" max="@MeteoStationOptionLimits.HighHumidityPercent.Max" step="@MeteoStationOptionLimits.HighHumidityPercent.Step" value="@Model.Settings.Rules.HighHumidityPercent.ToString("0.###", CultureInfo.InvariantCulture)">
                     <small>%</small>
                 </div>
             </label>
             <label class="settings-field">
                 <span>Pressure drop</span>
                 <div class="settings-control has-unit">
-                    <input type="number" name="pressureDropHPaPerHour" min="-100" max="0" step="0.1" value="@Model.Settings.Rules.PressureDropHPaPerHour.ToString("0.###", CultureInfo.InvariantCulture)">
+                    <input type="number" name="pressureDropHPaPerHour" min="@MeteoStationOptionLimits.PressureDropHPaPerHour.Min" max="@MeteoStationOptionLimits.PressureDropHPaPerHour.Max" step="@MeteoStationOptionLimits.PressureDropHPaPerHour.Step" value="@Model.Settings.Rules.PressureDropHPaPerHour.ToString("0.###", CultureInfo.InvariantCulture)">
                     <small>hPa/h</small>
                 </div>
             </label>
             <label class="settings-field">
                 <span>Offline multiplier</span>
                 <div class="settings-control">
-                    <input type="number" name="offlineMultiplier" min="1" max="100" step="1" value="@Model.Settings.Rules.OfflineMultiplier.ToString(CultureInfo.InvariantCulture)">
+                    <input type="number" name="offlineMultiplier" min="@MeteoStationOptionLimits.OfflineMultiplier.Min" max="@MeteoStationOptionLimits.OfflineMultiplier.Max" step="@MeteoStationOptionLimits.OfflineMultiplier.Step" value="@Model.Settings.Rules.OfflineMultiplier.ToString(CultureInfo.InvariantCulture)">
                 </div>
             </label>
         </div>
@@ -173,15 +173,7 @@
 
     private string OptionalInt(int? value) => value?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
 
-    private static string I2cModeLabel(uint rate) =>
-        rate switch
-        {
-            100 => "Standard-mode (up to 100 kHz)",
-            400 => "Fast-mode (up to 400 kHz)",
-            1_000 => "Fast-mode Plus (up to 1000 kHz)",
-            3_400 => "High-speed mode (up to 3400 kHz)",
-            _ => $"Custom ({rate.ToString(CultureInfo.InvariantCulture)} kHz)",
-        };
+    private static string I2cModeLabel(uint rate) => I2cBusModes.GetDisplayLabel(rate);
 
     private string RestartedText() =>
         Model.RestartedAdapters == 0

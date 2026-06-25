@@ -101,15 +101,7 @@ else
             _ => "is-stale",
         };
 
-    private static string I2cModeLabel(uint rate) =>
-        rate switch
-        {
-            100 => "Standard-mode (100 kHz)",
-            400 => "Fast-mode (400 kHz)",
-            1_000 => "Fast-mode Plus (1000 kHz)",
-            3_400 => "High-speed mode (3400 kHz)",
-            _ => $"Custom ({rate.ToString(CultureInfo.InvariantCulture)} kHz)",
-        };
+    private static string I2cModeLabel(uint rate) => I2cBusModes.GetDisplayLabel(rate);
 
     private static string I2cRuntimeLabel(AdapterStatusView adapter)
     {

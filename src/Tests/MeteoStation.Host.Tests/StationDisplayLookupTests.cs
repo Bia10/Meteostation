@@ -43,7 +43,15 @@ public class StationDisplayLookupTests
         string adapterName
     ) =>
         new(
-            new SensorEndpoint(stationId, location, null, adapterSerial, adapterName, 0x76, SensorKind.Bme680),
+            new SensorEndpoint(
+                stationId,
+                location,
+                null,
+                adapterSerial,
+                adapterName,
+                Bme680Hardware.PrimaryI2cAddress,
+                SensorKind.Bme680
+            ),
             DateTimeOffset.UtcNow,
             1,
             29.6,

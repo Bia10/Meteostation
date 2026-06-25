@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using System.Threading.Channels;
 using MeteoStation.Abstractions.Hardware;
 using MeteoStation.Abstractions.Telemetry;
@@ -185,14 +185,18 @@ public class LiveFrameStreamRendererTests
     }
 
     [Test]
-    public async Task CalculateDomRefreshSnapshotCount_ShouldClampToMeasuredDomBudget()
+    public async Task CalculateDomRefreshSnapshotCount_ShouldClampToMeasuredDomBudget(
+        CancellationToken cancellationToken
+    )
     {
         await Assert.That(LiveFrameStreamRenderer.CalculateDomRefreshSnapshotCount(1)).IsEqualTo(180);
         await Assert.That(LiveFrameStreamRenderer.CalculateDomRefreshSnapshotCount(4L * 1024L * 1024L)).IsEqualTo(24);
     }
 
     [Test]
-    public async Task ShouldRequestDomRefresh_ShouldUseBudgetAsHardCap_AndAgeAsFallback()
+    public async Task ShouldRequestDomRefresh_ShouldUseBudgetAsHardCap_AndAgeAsFallback(
+        CancellationToken cancellationToken
+    )
     {
         await Assert
             .That(
@@ -431,7 +435,15 @@ public class LiveFrameStreamRendererTests
 
     private static ProcessedWeatherReading CreateProcessedReading(string stationId) =>
         new(
-            new SensorEndpoint(stationId, "loc", null, "123", "name", 0x76, SensorKind.Bme680),
+            new SensorEndpoint(
+                stationId,
+                "loc",
+                null,
+                "123",
+                "name",
+                Bme680Hardware.PrimaryI2cAddress,
+                SensorKind.Bme680
+            ),
             DateTimeOffset.UtcNow,
             1,
             25.0,

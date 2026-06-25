@@ -6,7 +6,9 @@ namespace MeteoStation.Host.Tests;
 public sealed class SettingsEndpointsTests
 {
     [Test]
-    public async Task GetChangedAdapterSerials_ShouldRequestReconnect_WhenResetDropsRuntimeOnlyDiscoveredAdapter()
+    public async Task GetChangedAdapterSerials_ShouldRequestReconnect_WhenResetDropsRuntimeOnlyDiscoveredAdapter(
+        CancellationToken cancellationToken
+    )
     {
         var previous = new MeteoStationOptions
         {
@@ -35,7 +37,9 @@ public sealed class SettingsEndpointsTests
     }
 
     [Test]
-    public async Task GetChangedAdapterSerials_ShouldNotRequestReconnect_WhenAdapterRuntimeValuesAreUnchanged()
+    public async Task GetChangedAdapterSerials_ShouldNotRequestReconnect_WhenAdapterRuntimeValuesAreUnchanged(
+        CancellationToken cancellationToken
+    )
     {
         var previous = new MeteoStationOptions
         {

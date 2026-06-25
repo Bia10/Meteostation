@@ -1,3 +1,4 @@
+using MeteoStation.Abstractions.Hardware;
 using MeteoStation.Abstractions.Status;
 using MeteoStation.Abstractions.Storage;
 using MeteoStation.Observability;
@@ -27,7 +28,7 @@ public sealed class SensorHealthCheckTests
                 new SensorStatus(
                     "station1",
                     "FTA1",
-                    0x76,
+                    Bme680Hardware.PrimaryI2cAddress,
                     DateTimeOffset.UtcNow,
                     null,
                     DateTimeOffset.UtcNow,

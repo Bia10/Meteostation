@@ -1,8 +1,14 @@
-﻿using MeteoStation.Host.UiModels;
+using MeteoStation.Abstractions.Telemetry;
+using MeteoStation.Host.UiModels;
 
 namespace MeteoStation.Host.Queries;
 
-internal readonly record struct StationChartDefinition(string Metric, string Label, string Tone);
+internal readonly record struct StationChartDefinition(
+    WeatherMetric WeatherMetric,
+    string Metric,
+    string Label,
+    string Tone
+);
 
 internal static class StationChartCatalog
 {
@@ -10,14 +16,14 @@ internal static class StationChartCatalog
 
     private static readonly StationChartDefinition[] Definitions =
     [
-        new("temperature", "Temperature", "heat"),
-        new("humidity", "Humidity", "water"),
-        new("pressure", "Pressure", "sky"),
-        new("gas_score_percent", "Gas Score", "leaf"),
-        new("dew_point_c", "Dew Point", "violet"),
-        new("vpd", "VPD", "rose"),
-        new("apparent_temperature_c", "Apparent Temperature", "amber"),
-        new("estimated_iaq_index", "Estimated IAQ", "mint"),
+        new(WeatherMetric.TemperatureC, "temperature", "Temperature", "heat"),
+        new(WeatherMetric.HumidityPercent, "humidity", "Humidity", "water"),
+        new(WeatherMetric.PressureHPa, "pressure", "Pressure", "sky"),
+        new(WeatherMetric.GasScorePercent, "gas_score_percent", "Gas Score", "leaf"),
+        new(WeatherMetric.DewPointC, "dew_point_c", "Dew Point", "violet"),
+        new(WeatherMetric.VaporPressureDeficitHPa, "vpd", "VPD", "rose"),
+        new(WeatherMetric.ApparentTemperatureC, "apparent_temperature_c", "Apparent Temperature", "amber"),
+        new(WeatherMetric.EstimatedIaqIndex, "estimated_iaq_index", "Estimated IAQ", "mint"),
     ];
 
     public static StationChartMetricView[] MetricViews { get; } = CreateMetricViews();

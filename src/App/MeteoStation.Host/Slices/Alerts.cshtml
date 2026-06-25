@@ -14,20 +14,19 @@
     <div class="filter-field">
         <label for="alerts-range">Range</label>
         <select id="alerts-range" name="range">
-            <option value="1h" @Selected(Model.Range == "1h")>1 hour</option>
-            <option value="1d" @Selected(Model.Range == "1d")>1 day</option>
-            <option value="7d" @Selected(Model.Range == "7d")>7 days</option>
+            @foreach (var range in ReadingRange.FilterOptions)
+            {
+                <option value="@range.Label" @Selected(Model.Range == range.Label)>@range.DisplayName</option>
+            }
         </select>
     </div>
     <div class="filter-field">
         <label for="alerts-count">Count</label>
         <select id="alerts-count" name="count">
-            <option value="10" @Selected(Model.Count == 10)>10</option>
-            <option value="25" @Selected(Model.Count == 25)>25</option>
-            <option value="50" @Selected(Model.Count == 50)>50</option>
-            <option value="100" @Selected(Model.Count == 100)>100</option>
-            <option value="250" @Selected(Model.Count == 250)>250</option>
-            <option value="500" @Selected(Model.Count == 500)>500</option>
+            @foreach (int count in HostListOptions.Alerts.Supported)
+            {
+                <option value="@count.ToString(CultureInfo.InvariantCulture)" @Selected(Model.Count == count)>@count.ToString(CultureInfo.InvariantCulture)</option>
+            }
         </select>
     </div>
     <div class="filter-field">

@@ -11,6 +11,7 @@ using MeteoStation.Rules;
 using MeteoStation.Storage.Jsonl;
 using MeteoStation.Storage.Sqlite;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ZLogger;
@@ -46,6 +47,15 @@ try
     builder.Services.AddMeteoStationAcquisition();
     builder.Services.AddMeteoStationObservability();
     builder.Services.AddSingleton<LiveFrameStreamRenderer>();
+    builder.Services.Configure<ForwardedHeadersOptions>(static options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    });
+    builder.Services.AddHsts(static options =>
+    {
+        options.MaxAge = TimeSpan.FromDays(365);
+        options.IncludeSubDomains = false;
+    });
 
     builder.Services.ConfigureHttpJsonOptions(static options =>
     {
@@ -59,6 +69,14 @@ try
     var logger = app.Services.GetRequiredService<ILogger<Program>>();
     logger.ZLogInformation($"MeteoStation configuration built successfully.");
 
+    app.UseForwardedHeaders();
+    app.UseMeteoStationManagementAccess();
+    if (app.Environment.IsProduction())
+    {
+        app.UseHsts();
+    }
+
+    app.UseMeteoStationSecurityHeaders();
     app.UseStaticFiles();
     app.MapDashboardEndpoints();
     app.MapAdapterEndpoints();

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using MeteoStation.Abstractions.Hardware;
 using MeteoStation.Abstractions.Rules;
 using MeteoStation.Abstractions.Status;
 using MeteoStation.Abstractions.Telemetry;
@@ -160,13 +161,7 @@ public static class MeteoFormatter
             _ => CssForQuality(quality),
         };
 
-    public static string FormatI2cAddress(byte address) =>
-        address switch
-        {
-            0x76 => "Primary (0x76)",
-            0x77 => "Secondary (0x77)",
-            _ => string.Create(CultureInfo.InvariantCulture, $"I2C 0x{address:X2}"),
-        };
+    public static string FormatI2cAddress(byte address) => Bme680Hardware.FormatRoleAddress(address);
 
     public static string Bme680StateLabel(string? statusClass, bool isWarmup) =>
         Bme680StateClass(statusClass, isWarmup) switch
@@ -247,12 +242,9 @@ public static class MeteoFormatter
             return false;
         }
 
-        displayName = address switch
-        {
-            0x76 => $"{sensorKind} Primary",
-            0x77 => $"{sensorKind} Secondary",
-            _ => string.Create(CultureInfo.InvariantCulture, $"{sensorKind} 0x{address:X2}"),
-        };
+        displayName = Bme680Hardware.TryGetAddressRole(address, out string role)
+            ? $"{sensorKind} {role}"
+            : string.Create(CultureInfo.InvariantCulture, $"{sensorKind} {Bme680Hardware.FormatHexAddress(address)}");
         return true;
     }
 

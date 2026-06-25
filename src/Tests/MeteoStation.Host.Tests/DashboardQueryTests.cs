@@ -1,4 +1,4 @@
-﻿using MeteoStation.Abstractions.Acquisition;
+using MeteoStation.Abstractions.Acquisition;
 using MeteoStation.Abstractions.Hardware;
 using MeteoStation.Abstractions.Status;
 using MeteoStation.Abstractions.Storage;
@@ -143,7 +143,7 @@ public class DashboardQueryTests
             true,
             0,
             "sensor-unavailable",
-            "Adapter is connected, but no BME680 responded on 0x76 or 0x77."
+            $"Adapter is connected, but no BME680 responded on {Bme680Hardware.SupportedAddressListLabel}."
         );
 
         var view = await DashboardQuery.LoadAsync(
@@ -159,7 +159,7 @@ public class DashboardQueryTests
         await Assert.That(view.Adapters[0].IsConnected).IsTrue();
         await Assert.That(view.Adapters[0].HardwareState).IsEqualTo("sensor-unavailable");
         await Assert.That(view.Adapters[0].HardwareLabel).IsEqualTo("BME680 unavailable");
-        await Assert.That(view.Adapters[0].HardwareMessage).Contains("0x76 or 0x77");
+        await Assert.That(view.Adapters[0].HardwareMessage).Contains(Bme680Hardware.SupportedAddressListLabel);
         await Assert.That(view.Adapters[0].Sensors).Count().IsEqualTo(0);
         await Assert.That(view.Adapters[0].ShowHardwareAlert).IsTrue();
         await Assert.That(view.Adapters[0].AttentionItemCount).IsEqualTo(1);
@@ -188,8 +188,8 @@ public class DashboardQueryTests
                         {
                             StationId = StationId,
                             Location = "Desk",
-                            Kind = "BME680",
-                            Address = "0x76",
+                            Kind = Bme680Hardware.CanonicalKind,
+                            Address = Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress),
                         },
                     ],
                 },
@@ -201,7 +201,7 @@ public class DashboardQueryTests
             true,
             0,
             "sensor-unavailable",
-            "Adapter is connected, but no BME680 responded on 0x76 or 0x77."
+            $"Adapter is connected, but no BME680 responded on {Bme680Hardware.SupportedAddressListLabel}."
         );
         fleet.ReconnectStatuses[AdapterSerial] = new AdapterReconnectStatus(
             "failed",
@@ -217,7 +217,7 @@ public class DashboardQueryTests
                 new SensorStatus(
                     StationId,
                     AdapterSerial,
-                    0x76,
+                    Bme680Hardware.PrimaryI2cAddress,
                     observedAtUtc,
                     observedAtUtc,
                     null,
@@ -258,8 +258,8 @@ public class DashboardQueryTests
                         {
                             StationId = "auto-bme680-ft1lwxoi-76",
                             Location = "Desk",
-                            Kind = "BME680",
-                            Address = "0x76",
+                            Kind = Bme680Hardware.CanonicalKind,
+                            Address = Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress),
                         },
                     ],
                 },
@@ -274,8 +274,8 @@ public class DashboardQueryTests
                         {
                             StationId = "auto-bme680-ftpma1on-76",
                             Location = "Desk",
-                            Kind = "BME680",
-                            Address = "0x76",
+                            Kind = Bme680Hardware.CanonicalKind,
+                            Address = Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress),
                         },
                     ],
                 },
@@ -305,7 +305,15 @@ public class DashboardQueryTests
         DateTimeOffset observedAtUtc
     ) =>
         new(
-            new SensorEndpoint(stationId, "Desk", null, adapterSerial, "Desk Adapter", 0x76, SensorKind.Bme680),
+            new SensorEndpoint(
+                stationId,
+                "Desk",
+                null,
+                adapterSerial,
+                "Desk Adapter",
+                Bme680Hardware.PrimaryI2cAddress,
+                SensorKind.Bme680
+            ),
             observedAtUtc,
             1,
             29.6,

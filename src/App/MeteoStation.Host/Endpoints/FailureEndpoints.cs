@@ -11,8 +11,6 @@ namespace MeteoStation.Host.Endpoints;
 
 public static class FailureEndpoints
 {
-    private const int DefaultCount = 100;
-
     public static IEndpointRouteBuilder MapFailureEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet(
@@ -43,7 +41,7 @@ public static class FailureEndpoints
                 string? normalizedAdapterSerial = string.IsNullOrWhiteSpace(adapterSerial)
                     ? null
                     : adapterSerial.Trim();
-                int normalizedCount = NormalizeCount(count);
+                int normalizedCount = HostListOptions.NormalizePageSize(count, HostListOptions.Failures);
 
                 DateTimeOffset to = DateTimeOffset.UtcNow;
                 DateTimeOffset from = to - span;
@@ -108,13 +106,6 @@ public static class FailureEndpoints
         );
         return endpoints;
     }
-
-    private static int NormalizeCount(int? count) =>
-        count switch
-        {
-            25 or 50 or 100 or 250 or 500 => count.Value,
-            _ => DefaultCount,
-        };
 
     private static SensorState? NormalizeState(string? state, out string label)
     {

@@ -8,8 +8,6 @@ namespace MeteoStation.Host.Endpoints;
 
 public static class SettingsEndpoints
 {
-    private static readonly uint[] SupportedI2cRatesKHz = [100, 400, 1_000, 3_400];
-
     public static IEndpointRouteBuilder MapSettingsEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet(
@@ -31,7 +29,7 @@ public static class SettingsEndpoints
                             DateTimeOffset.UtcNow,
                             editableSettings,
                             editableSettings.Adapters,
-                            SupportedI2cRatesKHz,
+                            I2cBusModes.SupportedFrequenciesKHz,
                             ReadNotice(context.Request.Query["status"]),
                             [],
                             ReadRestartedAdapters(context.Request.Query["restarted"])
@@ -76,7 +74,7 @@ public static class SettingsEndpoints
                                 DateTimeOffset.UtcNow,
                                 next,
                                 next.Adapters,
-                                SupportedI2cRatesKHz,
+                                I2cBusModes.SupportedFrequenciesKHz,
                                 null,
                                 [.. errors],
                                 0
@@ -155,31 +153,84 @@ public static class SettingsEndpoints
         {
             Acquisition = new AcquisitionOptions
             {
-                DefaultPeriodMs = ReadInt(form, "defaultPeriodMs", 250, 600_000, "Default period", errors),
+                DefaultPeriodMs = ReadInt(
+                    form,
+                    "defaultPeriodMs",
+                    MeteoStationOptionLimits.AcquisitionPeriodMs,
+                    "Default period",
+                    errors
+                ),
                 DefaultI2cFrequencyKHz = ReadI2cRate(form, "defaultI2cFrequencyKHz", "Default I2C bus mode", errors),
-                WarmupSeconds = ReadInt(form, "warmupSeconds", 0, 3_600, "Warmup seconds", errors),
+                WarmupSeconds = ReadInt(
+                    form,
+                    "warmupSeconds",
+                    MeteoStationOptionLimits.WarmupSeconds,
+                    "Warmup seconds",
+                    errors
+                ),
                 AutoDiscoverHardware = previous.Acquisition.AutoDiscoverHardware,
                 MaxConcurrentAdapters = ReadInt(
                     form,
                     "maxConcurrentAdapters",
-                    1,
-                    32,
+                    MeteoStationOptionLimits.MaxConcurrentAdapters,
                     "Max concurrent adapters",
                     errors
                 ),
-                AdapterRetrySeconds = ReadInt(form, "adapterRetrySeconds", 1, 3_600, "Adapter retry seconds", errors),
+                AdapterRetrySeconds = ReadInt(
+                    form,
+                    "adapterRetrySeconds",
+                    MeteoStationOptionLimits.AdapterRetrySeconds,
+                    "Adapter retry seconds",
+                    errors
+                ),
             },
             Rules = new RuleOptions
             {
-                FrostWarningC = ReadDouble(form, "frostWarningC", -80, 80, "Frost warning", errors),
-                HighHumidityPercent = ReadDouble(form, "highHumidityPercent", 0, 100, "High humidity", errors),
-                PressureDropHPaPerHour = ReadDouble(form, "pressureDropHPaPerHour", -100, 0, "Pressure drop", errors),
-                OfflineMultiplier = ReadInt(form, "offlineMultiplier", 1, 100, "Offline multiplier", errors),
+                FrostWarningC = ReadDouble(
+                    form,
+                    "frostWarningC",
+                    MeteoStationOptionLimits.FrostWarningC,
+                    "Frost warning",
+                    errors
+                ),
+                HighHumidityPercent = ReadDouble(
+                    form,
+                    "highHumidityPercent",
+                    MeteoStationOptionLimits.HighHumidityPercent,
+                    "High humidity",
+                    errors
+                ),
+                PressureDropHPaPerHour = ReadDouble(
+                    form,
+                    "pressureDropHPaPerHour",
+                    MeteoStationOptionLimits.PressureDropHPaPerHour,
+                    "Pressure drop",
+                    errors
+                ),
+                OfflineMultiplier = ReadInt(
+                    form,
+                    "offlineMultiplier",
+                    MeteoStationOptionLimits.OfflineMultiplier,
+                    "Offline multiplier",
+                    errors
+                ),
             },
             Ui = new UiOptions
             {
-                StatusSnapshotSeconds = ReadInt(form, "statusSnapshotSeconds", 1, 3_600, "Live status cadence", errors),
-                ChartSnapshotSeconds = ReadInt(form, "chartSnapshotSeconds", 1, 3_600, "Live chart cadence", errors),
+                StatusSnapshotSeconds = ReadInt(
+                    form,
+                    "statusSnapshotSeconds",
+                    MeteoStationOptionLimits.LiveUiCadenceSeconds,
+                    "Live status cadence",
+                    errors
+                ),
+                ChartSnapshotSeconds = ReadInt(
+                    form,
+                    "chartSnapshotSeconds",
+                    MeteoStationOptionLimits.LiveUiCadenceSeconds,
+                    "Live chart cadence",
+                    errors
+                ),
                 TextGlowEnabled = ReadBool(form, "textGlowEnabled"),
             },
             Adapters = new RuntimeAdapterSettings[previous.Adapters.Length],
@@ -193,7 +244,13 @@ public static class SettingsEndpoints
                 Name = adapter.Name,
                 Serial = adapter.Serial,
                 I2cFrequencyKHz = ReadOptionalI2cRate(form, $"adapter_{i}_i2cFrequencyKHz", adapter.Name, errors),
-                PeriodMs = ReadOptionalInt(form, $"adapter_{i}_periodMs", 250, 600_000, adapter.Name, errors),
+                PeriodMs = ReadOptionalInt(
+                    form,
+                    $"adapter_{i}_periodMs",
+                    MeteoStationOptionLimits.AcquisitionPeriodMs,
+                    adapter.Name,
+                    errors
+                ),
             };
         }
 
@@ -252,30 +309,35 @@ public static class SettingsEndpoints
 
     private static bool ReadBool(IFormCollection form, string key) => form.ContainsKey(key);
 
-    private static int ReadInt(IFormCollection form, string key, int min, int max, string label, List<string> errors)
+    private static int ReadInt(
+        IFormCollection form,
+        string key,
+        IntOptionLimit limit,
+        string label,
+        List<string> errors
+    )
     {
         string value = ReadString(form, key);
         if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int result))
         {
             errors.Add($"{label} must be a whole number.");
-            return min;
+            return limit.Min;
         }
 
-        if (result < min || result > max)
+        if (result < limit.Min || result > limit.Max)
         {
             errors.Add(
-                $"{label} must be between {min.ToString(CultureInfo.InvariantCulture)} and {max.ToString(CultureInfo.InvariantCulture)}."
+                $"{label} must be between {limit.Min.ToString(CultureInfo.InvariantCulture)} and {limit.Max.ToString(CultureInfo.InvariantCulture)}."
             );
         }
 
-        return Math.Clamp(result, min, max);
+        return Math.Clamp(result, limit.Min, limit.Max);
     }
 
     private static int? ReadOptionalInt(
         IFormCollection form,
         string key,
-        int min,
-        int max,
+        IntOptionLimit limit,
         string adapterName,
         List<string> errors
     )
@@ -292,21 +354,20 @@ public static class SettingsEndpoints
             return null;
         }
 
-        if (result < min || result > max)
+        if (result < limit.Min || result > limit.Max)
         {
             errors.Add(
-                $"{adapterName} period must be between {min.ToString(CultureInfo.InvariantCulture)} and {max.ToString(CultureInfo.InvariantCulture)} ms."
+                $"{adapterName} period must be between {limit.Min.ToString(CultureInfo.InvariantCulture)} and {limit.Max.ToString(CultureInfo.InvariantCulture)} ms."
             );
         }
 
-        return Math.Clamp(result, min, max);
+        return Math.Clamp(result, limit.Min, limit.Max);
     }
 
     private static double ReadDouble(
         IFormCollection form,
         string key,
-        double min,
-        double max,
+        DoubleOptionLimit limit,
         string label,
         List<string> errors
     )
@@ -315,17 +376,17 @@ public static class SettingsEndpoints
         if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double result))
         {
             errors.Add($"{label} must be a number.");
-            return min;
+            return limit.Min;
         }
 
-        if (result < min || result > max)
+        if (result < limit.Min || result > limit.Max)
         {
             errors.Add(
-                $"{label} must be between {min.ToString(CultureInfo.InvariantCulture)} and {max.ToString(CultureInfo.InvariantCulture)}."
+                $"{label} must be between {limit.Min.ToString(CultureInfo.InvariantCulture)} and {limit.Max.ToString(CultureInfo.InvariantCulture)}."
             );
         }
 
-        return Math.Clamp(result, min, max);
+        return Math.Clamp(result, limit.Min, limit.Max);
     }
 
     private static uint ReadI2cRate(IFormCollection form, string key, string label, List<string> errors)
@@ -334,15 +395,13 @@ public static class SettingsEndpoints
         if (!uint.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint result))
         {
             errors.Add($"{label} must be one of the supported bus modes.");
-            return SupportedI2cRatesKHz[0];
+            return I2cBusModes.Standard.FrequencyKHz;
         }
 
-        if (!SupportedI2cRatesKHz.Contains(result))
+        if (!I2cBusModes.IsSupported(result))
         {
-            errors.Add(
-                $"{label} must be Standard-mode (up to 100 kHz), Fast-mode (up to 400 kHz), Fast-mode Plus (up to 1000 kHz), or High-speed mode (up to 3400 kHz)."
-            );
-            return SupportedI2cRatesKHz[0];
+            errors.Add($"{label} must be {I2cBusModes.SupportedDisplayList}.");
+            return I2cBusModes.Standard.FrequencyKHz;
         }
 
         return result;
@@ -362,11 +421,9 @@ public static class SettingsEndpoints
             return null;
         }
 
-        if (!SupportedI2cRatesKHz.Contains(result))
+        if (!I2cBusModes.IsSupported(result))
         {
-            errors.Add(
-                $"{adapterName} I2C bus mode must be Standard-mode (up to 100 kHz), Fast-mode (up to 400 kHz), Fast-mode Plus (up to 1000 kHz), or High-speed mode (up to 3400 kHz)."
-            );
+            errors.Add($"{adapterName} I2C bus mode must be {I2cBusModes.SupportedDisplayList}.");
             return null;
         }
 

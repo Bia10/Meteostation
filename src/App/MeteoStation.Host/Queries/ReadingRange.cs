@@ -2,8 +2,17 @@
 
 internal readonly record struct ReadingRangeSelection(TimeSpan Span, string Label);
 
+public readonly record struct ReadingRangeOption(string Label, string DisplayName);
+
 internal static class ReadingRange
 {
+    public static readonly ReadingRangeOption[] FilterOptions =
+    [
+        new("1h", "1 hour"),
+        new("1d", "1 day"),
+        new("7d", "7 days"),
+    ];
+
     public static ReadingRangeSelection Normalize(string? range)
     {
         ReadOnlySpan<char> value = range.AsSpan().Trim();

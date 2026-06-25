@@ -9,8 +9,6 @@ namespace MeteoStation.Host.Endpoints;
 
 public static class AlertEndpoints
 {
-    private const int DefaultCount = 50;
-
     public static IEndpointRouteBuilder MapAlertEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet(
@@ -37,7 +35,7 @@ public static class AlertEndpoints
                 AlertSeverity? normalizedSeverity = NormalizeSeverity(severity, out string normalizedSeverityLabel);
                 string? normalizedRule = string.IsNullOrWhiteSpace(rule) ? null : rule.Trim();
                 string? normalizedMessage = string.IsNullOrWhiteSpace(message) ? null : message.Trim();
-                int normalizedCount = NormalizeCount(count);
+                int normalizedCount = HostListOptions.NormalizePageSize(count, HostListOptions.Alerts);
 
                 DateTimeOffset to = DateTimeOffset.UtcNow;
                 DateTimeOffset from = to - span;
@@ -110,13 +108,6 @@ public static class AlertEndpoints
         label = "all";
         return null;
     }
-
-    private static int NormalizeCount(int? count) =>
-        count switch
-        {
-            10 or 25 or 50 or 100 or 250 or 500 => count.Value,
-            _ => DefaultCount,
-        };
 
     private static int CountMatchingRows(
         AlertEvent[] rows,

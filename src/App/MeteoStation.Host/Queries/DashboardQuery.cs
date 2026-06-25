@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using System.Runtime.InteropServices;
 using MeteoStation.Abstractions.Acquisition;
+using MeteoStation.Abstractions.Hardware;
 using MeteoStation.Abstractions.Status;
 using MeteoStation.Abstractions.Storage;
 using MeteoStation.Configuration;
@@ -200,7 +201,8 @@ public static class DashboardQuery
             return (
                 "sensor-unavailable",
                 "BME680 unavailable",
-                status.Message ?? "Adapter is connected, but no BME680 responded on 0x76 or 0x77."
+                status.Message
+                    ?? $"Adapter is connected, but no BME680 responded on {Bme680Hardware.SupportedAddressListLabel}."
             );
         }
 
