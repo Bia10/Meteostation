@@ -170,17 +170,17 @@ Minimal APIs
 + Idiomorph if you care about preserving DOM state
 ```
 
-Avoid iframes unless you specifically need document isolation. RazorSlices can absolutely power reactive-style refreshes, but the reactivity should be modeled explicitly as **slice invalidation**, not as Razor magically owning the DOM.
+Avoid iframes unless you specifically need document isolation. RazorSlices can absolutely power reactive-style refreshes, but the reactivity should be modeled explicitly as **slice invalidation**, not as Razor implicitly owning the DOM.
 
 [1]: https://github.com/DamianEdwards/RazorSlices "GitHub - DamianEdwards/RazorSlices: Lightweight Razor-based templates for ASP.NET Core without MVC, Razor Pages, or Blazor. · GitHub"
-[2]: https://learn.microsoft.com/en-us/aspnet/core/fundamentals/native-aot?view=aspnetcore-10.0&utm_source=chatgpt.com "ASP.NET Core support for Native AOT"
-[3]: https://htmx.org/headers/hx-trigger/?utm_source=chatgpt.com "HX-Trigger Response Headers"
-[4]: https://htmx.org/extensions/idiomorph/?utm_source=chatgpt.com "htmx Idiomorph Extension"
+[2]: https://learn.microsoft.com/en-us/aspnet/core/fundamentals/native-aot?view=aspnetcore-10.0 "ASP.NET Core support for Native AOT"
+[3]: https://htmx.org/headers/hx-trigger/ "HX-Trigger Response Headers"
+[4]: https://htmx.org/extensions/idiomorph/ "htmx Idiomorph Extension"
 [5]: https://htmx.org/extensions/sse/ "</> htmx ~ The htmx Server Sent Event (SSE) Extension Extension"
 [6]: https://github.com/DamianEdwards/RazorSlices/issues/105 "Issue with request delegate generator (native AOT) & returning result of calling slice proxy `Create()` method directly from route handler · Issue #105 · DamianEdwards/RazorSlices · GitHub"
-[7]: https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe?utm_source=chatgpt.com "<iframe> HTML inline frame element - MDN Web Docs"
-[8]: https://data-star.dev/guide/getting_started?utm_source=chatgpt.com "Getting Started Guide"
-[9]: https://github.com/starfederation/datastar-dotnet?utm_source=chatgpt.com "starfederation/datastar-dotnet"
+[7]: https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe "<iframe> HTML inline frame element - MDN Web Docs"
+[8]: https://data-star.dev/guide/getting_started "Getting Started Guide"
+[9]: https://github.com/starfederation/datastar-dotnet "starfederation/datastar-dotnet"
 
 
 Given **hard no-JS**, I would **not** use SSE as the browser-side DOM refresh mechanism. I would use SSE only for **C#↔C# event transport**, and use RazorSlices with **iframe document replacement** or **chunked HTML streaming** for the actual no-JS browser UI.
@@ -476,12 +476,12 @@ For strict no-JS hypermedia, the iframe is not a hack; it is the update boundary
         NuGet Gallery
         \| LaunchDarkly.EventSource 5.3.0
     "
-[6]: https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe?utm_source=chatgpt.com "<iframe> HTML inline frame element - MDN Web Docs"
+[6]: https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe "<iframe> HTML inline frame element - MDN Web Docs"
 [7]: https://github.com/DamianEdwards/RazorSlices "GitHub - DamianEdwards/RazorSlices: Lightweight Razor-based templates for ASP.NET Core without MVC, Razor Pages, or Blazor. · GitHub"
-[8]: https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/meta/http-equiv?utm_source=chatgpt.com "<meta http-equiv> HTML attribute - MDN Web Docs"
+[8]: https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/meta/http-equiv "<meta http-equiv> HTML attribute - MDN Web Docs"
 [9]: https://launchdarkly.github.io/dotnet-eventsource/api/LaunchDarkly.EventSource.MessageReceivedEventArgs.html "Class MessageReceivedEventArgs | LaunchDarkly EventSource for .NET "
 [10]: https://raw.githubusercontent.com/DamianEdwards/RazorSlices/main/src/RazorSlices/RazorSlice.cs "raw.githubusercontent.com"
-[11]: https://learn.microsoft.com/en-us/aspnet/core/fundamentals/native-aot?view=aspnetcore-10.0&utm_source=chatgpt.com "ASP.NET Core support for Native AOT"
+[11]: https://learn.microsoft.com/en-us/aspnet/core/fundamentals/native-aot?view=aspnetcore-10.0 "ASP.NET Core support for Native AOT"
 
 Yes. The annoying refresh comes from using **navigation** as the update primitive. With no browser JS, navigation can only refresh a **document**: the top page, or an iframe document. It cannot natively replace a random `<div>` inside the parent page. An iframe is a nested browsing context with its own document and navigation lifecycle, and `<meta http-equiv="refresh">` is document-level metadata that reloads or redirects the whole document it is inside. ([MDN Web Docs][1])
 
@@ -913,6 +913,6 @@ That is the cleanest fully C# / RazorSlices / Native AOT-compatible way to stop 
 [1]: https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe "<iframe> HTML inline frame element - HTML | MDN"
 [2]: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Selectors/%3Alast-child ":last-child CSS pseudo-class - CSS | MDN"
 [3]: https://github.com/DamianEdwards/RazorSlices "GitHub - DamianEdwards/RazorSlices: Lightweight Razor-based templates for ASP.NET Core without MVC, Razor Pages, or Blazor. · GitHub"
-[4]: https://learn.microsoft.com/en-us/aspnet/core/fundamentals/middleware/request-response?view=aspnetcore-10.0&utm_source=chatgpt.com "Request and Response operations in ASP.NET Core"
-[5]: https://nginx.org/en/docs/http/ngx_http_proxy_module.html?utm_source=chatgpt.com "Module ngx_http_proxy_module"
+[4]: https://learn.microsoft.com/en-us/aspnet/core/fundamentals/middleware/request-response?view=aspnetcore-10.0 "Request and Response operations in ASP.NET Core"
+[5]: https://nginx.org/en/docs/http/ngx_http_proxy_module.html "Module ngx_http_proxy_module"
 [6]: https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/meta/http-equiv "<meta http-equiv> HTML attribute - HTML | MDN"
