@@ -145,7 +145,7 @@ To ensure low latency and high reliability, particularly when running under Nati
 The solution is configured to be 100% Native AOT faithful. Build warnings and trim analyzers are enforced globally to prevent runtime exceptions in AOT-compiled binaries.
 
 ### 6.1 AOT-Safe Storage
-Direct SQL commands using `Microsoft.Data.Sqlite` are preferred over EF Core. Commands and parameters are prepared once and reused instead of re-instantiated on every transaction.
+Direct SQL commands using `CsSqlite` are preferred over EF Core. Commands and parameters are prepared once and reused instead of re-instantiated on every transaction.
 
 ### 6.2 Source-Generated JSON Serialization
 JSON endpoints used for diagnostics/export utilize source-generated serialization. The type info resolvers are registered explicitly in `Program.cs`:
@@ -158,8 +158,9 @@ internal sealed partial class MeteoJsonContext : JsonSerializerContext;
 
 ---
 
-## 7. Native AOT Publish Profiles
-Publish targets are configured for:
+## 7. Release Publish RIDs
+Common publish targets are:
 - **Windows x64:** `win-x64`
+- **Linux x64:** `linux-x64`
 - **Linux ARM64 (64-bit Pi):** `linux-arm64`
-- **Linux ARM (32-bit Pi):** `linux-arm`
+- **Linux ARM (32-bit Pi):** `linux-arm`, using JIT/self-contained output with `-p:PublishAot=false`
