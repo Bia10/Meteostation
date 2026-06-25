@@ -1,4 +1,4 @@
-namespace MeteoStation.Meterology;
+namespace MeteoStation.Meteorology;
 
 public readonly record struct TimeSeriesCorrelation(
     int PairCount,

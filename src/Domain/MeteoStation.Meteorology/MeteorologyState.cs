@@ -1,6 +1,6 @@
-namespace MeteoStation.Meterology;
+namespace MeteoStation.Meteorology;
 
-public readonly record struct MeterologyState
+public readonly record struct MeteorologyState
 {
     public double? RelativeHumidityRatio { get; init; }
     public double? DewPointC { get; init; }

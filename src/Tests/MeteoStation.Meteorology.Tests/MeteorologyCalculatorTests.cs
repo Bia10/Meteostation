@@ -1,13 +1,15 @@
-using MeteoStation.Meterology;
+using MeteoStation.Meteorology;
 
-namespace MeteoStation.Meterology.Tests;
+namespace MeteoStation.Meteorology.Tests;
 
-public class MeterologyCalculatorTests
+public class MeteorologyCalculatorTests
 {
     [Test]
-    public async Task Calculate_ShouldProduceExpectedDerivedState_WhenReadingIsComplete()
+    public async Task Calculate_ShouldProduceExpectedDerivedState_WhenReadingIsComplete(
+        CancellationToken cancellationToken
+    )
     {
-        var state = MeterologyCalculator.Calculate(new MeterologyInput(25.0, 45.0, 1013.25, 50_000.0));
+        var state = MeteorologyCalculator.Calculate(new MeteorologyInput(25.0, 45.0, 1013.25, 50_000.0));
 
         await Assert.That(state.DewPointC).IsNotNull();
         await Assert.That(Math.Abs(state.DewPointC!.Value - 12.237651450925766)).IsLessThan(0.000001);
@@ -83,9 +85,11 @@ public class MeterologyCalculatorTests
     }
 
     [Test]
-    public async Task Calculate_ShouldProduceFrostPoint_WhenVaporPressureCanSaturateOverIce()
+    public async Task Calculate_ShouldProduceFrostPoint_WhenVaporPressureCanSaturateOverIce(
+        CancellationToken cancellationToken
+    )
     {
-        var state = MeterologyCalculator.Calculate(new MeterologyInput(-5.0, 80.0, 1013.25, null));
+        var state = MeteorologyCalculator.Calculate(new MeteorologyInput(-5.0, 80.0, 1013.25, null));
 
         await Assert.That(Math.Abs(state.DewPointC!.Value - -7.91739842697402)).IsLessThan(0.000001);
         await Assert.That(Math.Abs(state.FrostPointC!.Value - -7.01413612913184)).IsLessThan(0.000001);
@@ -95,9 +99,11 @@ public class MeterologyCalculatorTests
     }
 
     [Test]
-    public async Task Calculate_ShouldKeepDerivedAreasIndependent_WhenInputsArePartial()
+    public async Task Calculate_ShouldKeepDerivedAreasIndependent_WhenInputsArePartial(
+        CancellationToken cancellationToken
+    )
     {
-        var state = MeterologyCalculator.Calculate(new MeterologyInput(null, null, 1000.0, 200_000.0));
+        var state = MeteorologyCalculator.Calculate(new MeteorologyInput(null, null, 1000.0, 200_000.0));
 
         await Assert.That(state.DewPointC).IsNull();
         await Assert.That(state.AbsoluteHumidityGM3).IsNull();
@@ -111,9 +117,11 @@ public class MeterologyCalculatorTests
     }
 
     [Test]
-    public async Task CalculateStatistics_ShouldProduceExpectedSummary_ForSimpleSeries()
+    public async Task CalculateStatistics_ShouldProduceExpectedSummary_ForSimpleSeries(
+        CancellationToken cancellationToken
+    )
     {
-        TimeSeriesStatistics? statistics = MeterologyTimeSeriesAnalyzer.CalculateStatistics(
+        TimeSeriesStatistics? statistics = MeteorologyTimeSeriesAnalyzer.CalculateStatistics(
             [
                 new TimeSeriesPoint(DateTimeOffset.Parse("2026-06-14T00:00:00Z"), 0.0),
                 new TimeSeriesPoint(DateTimeOffset.Parse("2026-06-14T01:00:00Z"), 2.0),
@@ -143,61 +151,65 @@ public class MeterologyCalculatorTests
     }
 
     [Test]
-    public async Task DetectEvents_ShouldIdentifyHumidityAndGasSignatures_WhenRecentChangesAreLarge()
+    public async Task DetectEvents_ShouldIdentifyHumidityAndGasSignatures_WhenRecentChangesAreLarge(
+        CancellationToken cancellationToken
+    )
     {
-        MeterologyObservation[] observations =
+        MeteorologyObservation[] observations =
         [
             CreateObservation("2026-06-14T00:00:00Z", 25.0, 40.0, 1013.2, 100_000.0),
             CreateObservation("2026-06-14T00:10:00Z", 24.5, 55.0, 1012.4, 70_000.0),
             CreateObservation("2026-06-14T00:20:00Z", 24.0, 70.0, 1011.8, 60_000.0),
         ];
 
-        MeterologyDetectedEvent[] detectedEvents = MeterologyTimeSeriesAnalyzer.DetectEvents(observations);
+        MeteorologyDetectedEvent[] detectedEvents = MeteorologyTimeSeriesAnalyzer.DetectEvents(observations);
 
         await Assert.That(detectedEvents.Length).IsGreaterThan(0);
         await Assert
             .That(
-                detectedEvents.Any(static detectedEvent => detectedEvent.Kind == MeterologyEventKind.RapidHumidityRise)
+                detectedEvents.Any(static detectedEvent => detectedEvent.Kind == MeteorologyEventKind.RapidHumidityRise)
             )
             .IsTrue();
         await Assert
-            .That(detectedEvents.Any(static detectedEvent => detectedEvent.Kind == MeterologyEventKind.GasLoadSpike))
+            .That(detectedEvents.Any(static detectedEvent => detectedEvent.Kind == MeteorologyEventKind.GasLoadSpike))
             .IsTrue();
         await Assert
             .That(
                 detectedEvents.Any(static detectedEvent =>
-                    detectedEvent.Kind == MeterologyEventKind.RapidPressureChange
+                    detectedEvent.Kind == MeteorologyEventKind.RapidPressureChange
                 )
             )
             .IsTrue();
     }
 
     [Test]
-    public async Task DetectEvents_ShouldIdentifyExpandedHeuristicPatterns_WhenSignaturesMatch()
+    public async Task DetectEvents_ShouldIdentifyExpandedHeuristicPatterns_WhenSignaturesMatch(
+        CancellationToken cancellationToken
+    )
     {
-        MeterologyDetectedEvent[] doorWindowEvents = MeterologyTimeSeriesAnalyzer.DetectEvents([
+        MeteorologyDetectedEvent[] doorWindowEvents = MeteorologyTimeSeriesAnalyzer.DetectEvents([
             CreateObservation("2026-06-14T00:00:00Z", 22.0, 40.0, 1013.5, 100_000.0),
             CreateObservation("2026-06-14T00:20:00Z", 19.8, 55.0, 1011.4, 100_000.0),
         ]);
-        MeterologyDetectedEvent[] hvacEvents = MeterologyTimeSeriesAnalyzer.DetectEvents([
+        MeteorologyDetectedEvent[] hvacEvents = MeteorologyTimeSeriesAnalyzer.DetectEvents([
             CreateObservation("2026-06-14T00:00:00Z", 22.0, 40.0, 1013.0, 100_000.0),
             CreateObservation("2026-06-14T00:10:00Z", 22.6, 43.0, 1013.0, 100_000.0),
             CreateObservation("2026-06-14T00:20:00Z", 22.0, 40.0, 1013.0, 100_000.0),
             CreateObservation("2026-06-14T00:30:00Z", 22.6, 43.0, 1013.0, 100_000.0),
         ]);
-        MeterologyDetectedEvent[] humidifierEvents = MeterologyTimeSeriesAnalyzer.DetectEvents([
+        MeteorologyDetectedEvent[] humidifierEvents = MeteorologyTimeSeriesAnalyzer.DetectEvents([
             CreateObservation("2026-06-14T00:00:00Z", 23.0, 40.0, 1013.0, 100_000.0),
             CreateObservation("2026-06-14T00:20:00Z", 23.6, 72.0, 1013.0, 100_000.0),
         ]);
-        MeterologyDetectedEvent[] dehumidifierEvents = MeterologyTimeSeriesAnalyzer.DetectEvents([
+        MeteorologyDetectedEvent[] dehumidifierEvents = MeteorologyTimeSeriesAnalyzer.DetectEvents([
             CreateObservation("2026-06-14T00:00:00Z", 25.0, 72.0, 1013.0, 100_000.0),
             CreateObservation("2026-06-14T00:20:00Z", 23.8, 42.0, 1013.0, 100_000.0),
         ]);
-        MeterologyDetectedEvent[] rainEvents = MeterologyTimeSeriesAnalyzer.DetectEvents([
+        MeteorologyDetectedEvent[] rainEvents = MeteorologyTimeSeriesAnalyzer.DetectEvents([
             CreateObservation("2026-06-14T00:00:00Z", 20.0, 70.0, 1014.0, 100_000.0),
             CreateObservation("2026-06-14T03:00:00Z", 19.0, 98.0, 1011.5, 100_000.0),
         ]);
-        MeterologyDetectedEvent[] enclosureEvents = MeterologyTimeSeriesAnalyzer.DetectEvents([
+        MeteorologyDetectedEvent[] enclosureEvents = MeteorologyTimeSeriesAnalyzer.DetectEvents([
             CreateObservation("2026-06-14T00:00:00Z", 22.0, 40.0, 1013.0, 100_000.0),
             CreateObservation("2026-06-14T00:10:00Z", 22.0, 48.0, 1013.0, 100_000.0),
             CreateObservation("2026-06-14T00:20:00Z", 22.0, 52.0, 1013.0, 100_000.0),
@@ -207,71 +219,77 @@ public class MeterologyCalculatorTests
         await Assert
             .That(
                 doorWindowEvents.Any(static detectedEvent =>
-                    detectedEvent.Kind == MeterologyEventKind.DoorOrWindowOpening
+                    detectedEvent.Kind == MeteorologyEventKind.DoorOrWindowOpening
                 )
             )
             .IsTrue();
         await Assert
-            .That(hvacEvents.Any(static detectedEvent => detectedEvent.Kind == MeterologyEventKind.HvacCycleSignal))
+            .That(hvacEvents.Any(static detectedEvent => detectedEvent.Kind == MeteorologyEventKind.HvacCycleSignal))
             .IsTrue();
         await Assert
             .That(
                 humidifierEvents.Any(static detectedEvent =>
-                    detectedEvent.Kind == MeterologyEventKind.ShowerOrHumidifierSignal
+                    detectedEvent.Kind == MeteorologyEventKind.ShowerOrHumidifierSignal
                 )
             )
             .IsTrue();
         await Assert
             .That(
                 dehumidifierEvents.Any(static detectedEvent =>
-                    detectedEvent.Kind == MeterologyEventKind.DehumidifierOrAcSignal
+                    detectedEvent.Kind == MeteorologyEventKind.DehumidifierOrAcSignal
                 )
             )
             .IsTrue();
         await Assert
-            .That(rainEvents.Any(static detectedEvent => detectedEvent.Kind == MeterologyEventKind.RainNearbySignal))
+            .That(rainEvents.Any(static detectedEvent => detectedEvent.Kind == MeteorologyEventKind.RainNearbySignal))
             .IsTrue();
         await Assert
             .That(
                 enclosureEvents.Any(static detectedEvent =>
-                    detectedEvent.Kind == MeterologyEventKind.SensorEnclosureIssue
+                    detectedEvent.Kind == MeteorologyEventKind.SensorEnclosureIssue
                 )
             )
             .IsTrue();
     }
 
     [Test]
-    public async Task HelperCalculations_ShouldProduceExpectedDerivedValues_ForKnownInputs()
+    public async Task HelperCalculations_ShouldProduceExpectedDerivedValues_ForKnownInputs(
+        CancellationToken cancellationToken
+    )
     {
-        double relativeHumidityAt18C = MeterologyCalculator.CalculateRelativeHumidityAtTemperaturePercent(
+        double relativeHumidityAt18C = MeteorologyCalculator.CalculateRelativeHumidityAtTemperaturePercent(
             14.220256124197355,
             18.0
         );
-        double equivalentPotentialTemperatureK = MeterologyCalculator.CalculateEquivalentPotentialTemperatureK(
+        double equivalentPotentialTemperatureK = MeteorologyCalculator.CalculateEquivalentPotentialTemperatureK(
             25.0,
             1013.25,
             12.237651450925766,
             8.853497029596285
         );
-        double? wetBulbPotentialTemperatureK = MeterologyCalculator.CalculateWetBulbPotentialTemperatureK(
+        double? wetBulbPotentialTemperatureK = MeteorologyCalculator.CalculateWetBulbPotentialTemperatureK(
             323.029882510583
         );
-        double apparentTemperatureC = MeterologyCalculator.CalculateApparentTemperatureC(25.0, 14.220256124197355);
-        double dynamicViscosityPaS = MeterologyCalculator.CalculateDynamicViscosityPaS(25.0);
-        double thermalConductivityWPerMK = MeterologyCalculator.CalculateThermalConductivityWPerMK(25.0);
-        double radioRefractivityN = MeterologyCalculator.CalculateRadioRefractivityN(1013.25, 14.220256124197355, 25.0);
-        double staticPressureForceN = MeterologyCalculator.CalculateStaticPressureForceN(1013.25, 0.1);
-        double buoyantForceN = MeterologyCalculator.CalculateBuoyantForceN(1.1776443625497048, 0.5);
-        double humidifierControlErrorPercent = MeterologyCalculator.CalculateHumidifierControlErrorPercent(38.0);
-        double dehumidifierControlErrorPercent = MeterologyCalculator.CalculateDehumidifierControlErrorPercent(52.0);
-        double cloudBaseEstimateM = MeterologyCalculator.CalculateApproximateCloudBaseM(25.0, 12.237651450925766);
-        double condensationRiskPercent = MeterologyCalculator.CalculateCondensationRiskPercent(23.0, 24.0);
-        string pressureTendency = MeterologyCalculator.ClassifyPressureTendency(-2.0);
-        double pressureAnomalyHPa = MeterologyCalculator.CalculatePressureAnomalyHPa(1009.0, 1013.0);
-        string weatherNowcast = MeterologyCalculator.ClassifyShortRangeWeatherNowcast(-0.5, -4.0, 80.0);
-        double ventilationAirChangesPerHour = MeterologyCalculator.CalculateVentilationAirChangesPerHour(1.25);
-        double ventilationAirflowM3PerHour = MeterologyCalculator.CalculateVentilationAirflowM3PerHour(40.0, 1.25);
-        double reynoldsNumber = MeterologyCalculator.CalculateReynoldsNumber(
+        double apparentTemperatureC = MeteorologyCalculator.CalculateApparentTemperatureC(25.0, 14.220256124197355);
+        double dynamicViscosityPaS = MeteorologyCalculator.CalculateDynamicViscosityPaS(25.0);
+        double thermalConductivityWPerMK = MeteorologyCalculator.CalculateThermalConductivityWPerMK(25.0);
+        double radioRefractivityN = MeteorologyCalculator.CalculateRadioRefractivityN(
+            1013.25,
+            14.220256124197355,
+            25.0
+        );
+        double staticPressureForceN = MeteorologyCalculator.CalculateStaticPressureForceN(1013.25, 0.1);
+        double buoyantForceN = MeteorologyCalculator.CalculateBuoyantForceN(1.1776443625497048, 0.5);
+        double humidifierControlErrorPercent = MeteorologyCalculator.CalculateHumidifierControlErrorPercent(38.0);
+        double dehumidifierControlErrorPercent = MeteorologyCalculator.CalculateDehumidifierControlErrorPercent(52.0);
+        double cloudBaseEstimateM = MeteorologyCalculator.CalculateApproximateCloudBaseM(25.0, 12.237651450925766);
+        double condensationRiskPercent = MeteorologyCalculator.CalculateCondensationRiskPercent(23.0, 24.0);
+        string pressureTendency = MeteorologyCalculator.ClassifyPressureTendency(-2.0);
+        double pressureAnomalyHPa = MeteorologyCalculator.CalculatePressureAnomalyHPa(1009.0, 1013.0);
+        string weatherNowcast = MeteorologyCalculator.ClassifyShortRangeWeatherNowcast(-0.5, -4.0, 80.0);
+        double ventilationAirChangesPerHour = MeteorologyCalculator.CalculateVentilationAirChangesPerHour(1.25);
+        double ventilationAirflowM3PerHour = MeteorologyCalculator.CalculateVentilationAirflowM3PerHour(40.0, 1.25);
+        double reynoldsNumber = MeteorologyCalculator.CalculateReynoldsNumber(
             1.1776443625497048,
             1.5,
             0.25,
@@ -292,29 +310,31 @@ public class MeterologyCalculatorTests
         await Assert.That(Math.Abs(dehumidifierControlErrorPercent - 7.0)).IsLessThan(0.000001);
         await Assert.That(Math.Abs(cloudBaseEstimateM - 1595.2935686342794)).IsLessThan(0.000001);
         await Assert.That(Math.Abs(condensationRiskPercent - 100.0)).IsLessThan(0.000001);
-        await Assert.That(MeterologyCalculator.ClassifyAirQualityCategory(45.0)).IsEqualTo("Excellent");
-        await Assert.That(MeterologyCalculator.ClassifyDewPointComfort(12.0)).IsEqualTo("Comfortable");
-        await Assert.That(MeterologyCalculator.ClassifyIndoorComfortZone(22.0, 45.0)).IsEqualTo("Comfortable");
+        await Assert.That(MeteorologyCalculator.ClassifyAirQualityCategory(45.0)).IsEqualTo("Excellent");
+        await Assert.That(MeteorologyCalculator.ClassifyDewPointComfort(12.0)).IsEqualTo("Comfortable");
+        await Assert.That(MeteorologyCalculator.ClassifyIndoorComfortZone(22.0, 45.0)).IsEqualTo("Comfortable");
         await Assert.That(pressureTendency).IsEqualTo("Falling Fast");
         await Assert.That(Math.Abs(pressureAnomalyHPa + 4.0)).IsLessThan(0.000001);
         await Assert.That(weatherNowcast).IsEqualTo("Deteriorating / Rain Risk");
         await Assert.That(Math.Abs(ventilationAirChangesPerHour - 1.25)).IsLessThan(0.000001);
         await Assert.That(Math.Abs(ventilationAirflowM3PerHour - 50.0)).IsLessThan(0.000001);
-        await Assert.That(MeterologyCalculator.IsCondensationRisk(20.0, 20.0)).IsTrue();
+        await Assert.That(MeteorologyCalculator.IsCondensationRisk(20.0, 20.0)).IsTrue();
         await Assert.That(Math.Abs(reynoldsNumber - 24035.8478596346)).IsLessThan(0.000001);
         await Assert
-            .That(Math.Abs(MeterologyCalculator.CalculateEstimatedIaqIndex(47.916666666666664) - 260.416666666667))
+            .That(Math.Abs(MeteorologyCalculator.CalculateEstimatedIaqIndex(47.916666666666664) - 260.416666666667))
             .IsLessThan(0.000001);
         await Assert
-            .That(Math.Abs(MeterologyCalculator.CalculateEstimatedEco2Ppm(260.416666666667) - 1131.40598233886))
+            .That(Math.Abs(MeteorologyCalculator.CalculateEstimatedEco2Ppm(260.416666666667) - 1131.40598233886))
             .IsLessThan(0.000001);
         await Assert
-            .That(Math.Abs(MeterologyCalculator.CalculateEstimatedBvocPpm(260.416666666667) - 2.46531538296192))
+            .That(Math.Abs(MeteorologyCalculator.CalculateEstimatedBvocPpm(260.416666666667) - 2.46531538296192))
             .IsLessThan(0.000001);
     }
 
     [Test]
-    public async Task AnalyticsHelpers_ShouldProduceExpectedSeriesAndCorrelations_ForKnownInputs()
+    public async Task AnalyticsHelpers_ShouldProduceExpectedSeriesAndCorrelations_ForKnownInputs(
+        CancellationToken cancellationToken
+    )
     {
         TimeSeriesPoint[] baseSeries =
         [
@@ -322,12 +342,12 @@ public class MeterologyCalculatorTests
             new(DateTimeOffset.Parse("2026-06-14T01:00:00Z"), 2.0),
             new(DateTimeOffset.Parse("2026-06-14T02:00:00Z"), 4.0),
         ];
-        TimeSeriesPoint[] rollingAverage = MeterologyTimeSeriesAnalyzer.CalculateRollingAverage(baseSeries, 2);
-        TimeSeriesPoint[] exponentialMovingAverage = MeterologyTimeSeriesAnalyzer.CalculateExponentialMovingAverage(
+        TimeSeriesPoint[] rollingAverage = MeteorologyTimeSeriesAnalyzer.CalculateRollingAverage(baseSeries, 2);
+        TimeSeriesPoint[] exponentialMovingAverage = MeteorologyTimeSeriesAnalyzer.CalculateExponentialMovingAverage(
             baseSeries,
             0.5
         );
-        TimeSeriesCorrelation? correlation = MeterologyTimeSeriesAnalyzer.CalculateCorrelation(
+        TimeSeriesCorrelation? correlation = MeteorologyTimeSeriesAnalyzer.CalculateCorrelation(
             [
                 new(DateTimeOffset.Parse("2026-06-14T00:00:00Z"), 0.0),
                 new(DateTimeOffset.Parse("2026-06-14T01:00:00Z"), 1.0),
@@ -341,7 +361,7 @@ public class MeterologyCalculatorTests
                 new(DateTimeOffset.Parse("2026-06-14T03:00:00Z"), 2.0),
             ]
         );
-        TimeSeriesChangePoint[] changePoints = MeterologyTimeSeriesAnalyzer.DetectChangePoints(
+        TimeSeriesChangePoint[] changePoints = MeteorologyTimeSeriesAnalyzer.DetectChangePoints(
             [
                 new(DateTimeOffset.Parse("2026-06-14T00:00:00Z"), 0.0),
                 new(DateTimeOffset.Parse("2026-06-14T01:00:00Z"), 0.0),
@@ -370,38 +390,40 @@ public class MeterologyCalculatorTests
     }
 
     [Test]
-    public async Task AdvancedAssessments_ShouldProduceExpectedAirQualityAndSignalSummaries_ForKnownInputs()
+    public async Task AdvancedAssessments_ShouldProduceExpectedAirQualityAndSignalSummaries_ForKnownInputs(
+        CancellationToken cancellationToken
+    )
     {
-        MeterologyObservation[] observations =
+        MeteorologyObservation[] observations =
         [
             CreateObservation("2026-06-14T00:00:00Z", 24.0, 42.0, 1013.5, 120_000.0),
             CreateObservation("2026-06-14T00:15:00Z", 24.4, 48.0, 1013.0, 90_000.0),
             CreateObservation("2026-06-14T00:30:00Z", 25.0, 55.0, 1012.6, 70_000.0),
             CreateObservation("2026-06-14T00:45:00Z", 25.3, 58.0, 1012.2, 65_000.0),
         ];
-        MeterologyAirQualityAssessment assessment = MeterologyTimeSeriesAnalyzer.AssessAirQuality(observations);
-        TimeSeriesSignalAnalysis? signalAnalysis = MeterologyTimeSeriesAnalyzer.AnalyzeSignal([
+        MeteorologyAirQualityAssessment assessment = MeteorologyTimeSeriesAnalyzer.AssessAirQuality(observations);
+        TimeSeriesSignalAnalysis? signalAnalysis = MeteorologyTimeSeriesAnalyzer.AnalyzeSignal([
             new TimeSeriesPoint(DateTimeOffset.Parse("2026-06-14T00:00:00Z"), 0.0),
             new TimeSeriesPoint(DateTimeOffset.Parse("2026-06-14T06:00:00Z"), 1.0),
             new TimeSeriesPoint(DateTimeOffset.Parse("2026-06-14T12:00:00Z"), 0.0),
             new TimeSeriesPoint(DateTimeOffset.Parse("2026-06-14T18:00:00Z"), -1.0),
             new TimeSeriesPoint(DateTimeOffset.Parse("2026-06-15T00:00:00Z"), 0.0),
         ]);
-        SpectralComponent[] powerSpectralDensity = MeterologyTimeSeriesAnalyzer.CalculatePowerSpectralDensity([
+        SpectralComponent[] powerSpectralDensity = MeteorologyTimeSeriesAnalyzer.CalculatePowerSpectralDensity([
             new TimeSeriesPoint(DateTimeOffset.Parse("2026-06-14T00:00:00Z"), 0.0),
             new TimeSeriesPoint(DateTimeOffset.Parse("2026-06-14T06:00:00Z"), 1.0),
             new TimeSeriesPoint(DateTimeOffset.Parse("2026-06-14T12:00:00Z"), 0.0),
             new TimeSeriesPoint(DateTimeOffset.Parse("2026-06-14T18:00:00Z"), -1.0),
             new TimeSeriesPoint(DateTimeOffset.Parse("2026-06-15T00:00:00Z"), 0.0),
         ]);
-        AllanDeviationPoint[] allanDeviationProfile = MeterologyTimeSeriesAnalyzer.CalculateAllanDeviationProfile([
+        AllanDeviationPoint[] allanDeviationProfile = MeteorologyTimeSeriesAnalyzer.CalculateAllanDeviationProfile([
             new TimeSeriesPoint(DateTimeOffset.Parse("2026-06-14T00:00:00Z"), 0.0),
             new TimeSeriesPoint(DateTimeOffset.Parse("2026-06-14T06:00:00Z"), 1.0),
             new TimeSeriesPoint(DateTimeOffset.Parse("2026-06-14T12:00:00Z"), 0.0),
             new TimeSeriesPoint(DateTimeOffset.Parse("2026-06-14T18:00:00Z"), -1.0),
             new TimeSeriesPoint(DateTimeOffset.Parse("2026-06-15T00:00:00Z"), 0.0),
         ]);
-        TimeSeriesPoint[] rollingMinimum = MeterologyTimeSeriesAnalyzer.CalculateRollingMinimum(
+        TimeSeriesPoint[] rollingMinimum = MeteorologyTimeSeriesAnalyzer.CalculateRollingMinimum(
             [
                 new TimeSeriesPoint(DateTimeOffset.Parse("2026-06-14T00:00:00Z"), 5.0),
                 new TimeSeriesPoint(DateTimeOffset.Parse("2026-06-14T01:00:00Z"), 3.0),
@@ -410,7 +432,7 @@ public class MeterologyCalculatorTests
             ],
             2
         );
-        TimeSeriesPoint[] rollingMaximum = MeterologyTimeSeriesAnalyzer.CalculateRollingMaximum(
+        TimeSeriesPoint[] rollingMaximum = MeteorologyTimeSeriesAnalyzer.CalculateRollingMaximum(
             [
                 new TimeSeriesPoint(DateTimeOffset.Parse("2026-06-14T00:00:00Z"), 5.0),
                 new TimeSeriesPoint(DateTimeOffset.Parse("2026-06-14T01:00:00Z"), 3.0),
@@ -419,7 +441,7 @@ public class MeterologyCalculatorTests
             ],
             2
         );
-        MeterologyDetectedEvent[] detectedEvents = MeterologyTimeSeriesAnalyzer.DetectEvents(observations);
+        MeteorologyDetectedEvent[] detectedEvents = MeteorologyTimeSeriesAnalyzer.DetectEvents(observations);
 
         await Assert.That(Math.Abs(assessment.LatestEstimatedIaqIndex!.Value - 250.0)).IsLessThan(0.000001);
         await Assert.That(Math.Abs(assessment.StaticIaqIndex!.Value - 148.866666666667)).IsLessThan(0.000001);
@@ -485,20 +507,20 @@ public class MeterologyCalculatorTests
         await Assert
             .That(
                 detectedEvents.Any(static detectedEvent =>
-                    detectedEvent.Kind == MeterologyEventKind.HumanPresenceSignal
+                    detectedEvent.Kind == MeteorologyEventKind.HumanPresenceSignal
                 )
             )
             .IsTrue();
         await Assert
             .That(
                 detectedEvents.Any(static detectedEvent =>
-                    detectedEvent.Kind == MeterologyEventKind.CookingOrCleaningSignal
+                    detectedEvent.Kind == MeteorologyEventKind.CookingOrCleaningSignal
                 )
             )
             .IsTrue();
     }
 
-    private static MeterologyObservation CreateObservation(
+    private static MeteorologyObservation CreateObservation(
         string observedAtUtc,
         double temperatureC,
         double relativeHumidityPercent,
@@ -506,17 +528,17 @@ public class MeterologyCalculatorTests
         double gasResistanceOhms
     )
     {
-        var meterology = MeterologyCalculator.Calculate(
-            new MeterologyInput(temperatureC, relativeHumidityPercent, pressureHPa, gasResistanceOhms)
+        var meteorology = MeteorologyCalculator.Calculate(
+            new MeteorologyInput(temperatureC, relativeHumidityPercent, pressureHPa, gasResistanceOhms)
         );
 
-        return new MeterologyObservation(
+        return new MeteorologyObservation(
             DateTimeOffset.Parse(observedAtUtc),
             temperatureC,
             relativeHumidityPercent,
             pressureHPa,
             gasResistanceOhms,
-            meterology
+            meteorology
         );
     }
 }

@@ -60,8 +60,8 @@
             else
             {
                 var latestStation = Model.Stations[latestStationIndex];
-                <strong>@(latestStation.Meterology.AirQualityCategory ?? "n/a")</strong>
-                <small>IAQ @MeteoFormatter.Format(latestStation.Meterology.EstimatedIaqIndex, "0.0")</small>
+                <strong>@(latestStation.Meteorology.AirQualityCategory ?? "n/a")</strong>
+                <small>IAQ @MeteoFormatter.Format(latestStation.Meteorology.EstimatedIaqIndex, "0.0")</small>
             }
         </article>
         <article class="dashboard-command-card">
@@ -263,15 +263,7 @@
 </section>
 
 @functions {
-    private static string I2cModeLabel(uint rate) =>
-        rate switch
-        {
-            100 => "Standard-mode (up to 100 kHz)",
-            400 => "Fast-mode (up to 400 kHz)",
-            1_000 => "Fast-mode Plus (up to 1000 kHz)",
-            3_400 => "High-speed mode (up to 3400 kHz)",
-            _ => $"Custom ({rate.ToString(CultureInfo.InvariantCulture)} kHz)",
-        };
+    private static string I2cModeLabel(uint rate) => I2cBusModes.GetDisplayLabel(rate);
 
     private static string I2cRuntimeLabel(DashboardAdapterView adapter)
     {

@@ -1,6 +1,6 @@
-namespace MeteoStation.Meterology;
+namespace MeteoStation.Meteorology;
 
-public readonly record struct MeterologyAirQualityAssessment(
+public readonly record struct MeteorologyAirQualityAssessment(
     double? LatestEstimatedIaqIndex,
     double? StaticIaqIndex,
     int? IaqAccuracyLevel,

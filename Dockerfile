@@ -9,6 +9,7 @@ COPY MeteoStation.slnx Directory.Build.props Directory.Packages.props global.jso
 COPY src/Core/MeteoStation.Abstractions/*.csproj ./src/Core/MeteoStation.Abstractions/
 COPY src/Core/MeteoStation.Observability/*.csproj ./src/Core/MeteoStation.Observability/
 COPY src/Config/MeteoStation.Configuration/*.csproj ./src/Config/MeteoStation.Configuration/
+COPY src/Domain/MeteoStation.Meteorology/*.csproj ./src/Domain/MeteoStation.Meteorology/
 COPY src/Domain/MeteoStation.Rules/*.csproj ./src/Domain/MeteoStation.Rules/
 COPY src/Infrastructure/MeteoStation.Acquisition/*.csproj ./src/Infrastructure/MeteoStation.Acquisition/
 COPY src/Infrastructure/MeteoStation.Hardware.Ft232h/*.csproj ./src/Infrastructure/MeteoStation.Hardware.Ft232h/
@@ -19,6 +20,8 @@ COPY src/Application/MeteoStation.Pipeline/*.csproj ./src/Application/MeteoStati
 COPY src/App/MeteoStation.Host/*.csproj ./src/App/MeteoStation.Host/
 COPY src/Tests/MeteoStation.Acquisition.Tests/*.csproj ./src/Tests/MeteoStation.Acquisition.Tests/
 COPY src/Tests/MeteoStation.Configuration.Tests/*.csproj ./src/Tests/MeteoStation.Configuration.Tests/
+COPY src/Tests/MeteoStation.Host.Tests/*.csproj ./src/Tests/MeteoStation.Host.Tests/
+COPY src/Tests/MeteoStation.Meteorology.Tests/*.csproj ./src/Tests/MeteoStation.Meteorology.Tests/
 COPY src/Tests/MeteoStation.Pipeline.Tests/*.csproj ./src/Tests/MeteoStation.Pipeline.Tests/
 COPY src/Tests/MeteoStation.Rules.Tests/*.csproj ./src/Tests/MeteoStation.Rules.Tests/
 COPY src/Tests/MeteoStation.Storage.Sqlite.Tests/*.csproj ./src/Tests/MeteoStation.Storage.Sqlite.Tests/

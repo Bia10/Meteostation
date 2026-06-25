@@ -12,7 +12,7 @@
 
   <!-- Domain -->
   <Folder Name="/Domain/">
-    <Project Path="src/Domain/MeteoStation.Meterology/MeteoStation.Meterology.csproj" />
+    <Project Path="src/Domain/MeteoStation.Meteorology/MeteoStation.Meteorology.csproj" />
     <Project Path="src/Domain/MeteoStation.Rules/MeteoStation.Rules.csproj" />
   </Folder>
 
@@ -40,7 +40,7 @@
     <Project Path="src/Tests/MeteoStation.Acquisition.Tests/MeteoStation.Acquisition.Tests.csproj" />
     <Project Path="src/Tests/MeteoStation.Configuration.Tests/MeteoStation.Configuration.Tests.csproj" />
     <Project Path="src/Tests/MeteoStation.Host.Tests/MeteoStation.Host.Tests.csproj" />
-    <Project Path="src/Tests/MeteoStation.Meterology.Tests/MeteoStation.Meterology.Tests.csproj" />
+    <Project Path="src/Tests/MeteoStation.Meteorology.Tests/MeteoStation.Meteorology.Tests.csproj" />
     <Project Path="src/Tests/MeteoStation.Pipeline.Tests/MeteoStation.Pipeline.Tests.csproj" />
     <Project Path="src/Tests/MeteoStation.Rules.Tests/MeteoStation.Rules.Tests.csproj" />
     <Project Path="src/Tests/MeteoStation.Storage.Sqlite.Tests/MeteoStation.Storage.Sqlite.Tests.csproj" />

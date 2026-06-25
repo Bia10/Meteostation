@@ -1,10 +1,10 @@
 using MeteoStation.Abstractions.Telemetry;
 
-namespace MeteoStation.Meterology;
+namespace MeteoStation.Meteorology;
 
-public static class MeterologyReadingExtensions
+public static class MeteorologyReadingExtensions
 {
-    public static MeterologyInput ToMeterologyInput(this in RawBme680Reading reading) =>
+    public static MeteorologyInput ToMeteorologyInput(this in RawBme680Reading reading) =>
         new(
             reading.HasTemperature ? reading.TemperatureC : null,
             reading.HasHumidity ? reading.HumidityPercent : null,
@@ -12,7 +12,7 @@ public static class MeterologyReadingExtensions
             reading.HasGasResistance ? reading.GasResistanceOhms : null
         );
 
-    public static MeterologyInput ToMeterologyInput(this in ProcessedWeatherReading reading) =>
+    public static MeteorologyInput ToMeteorologyInput(this in ProcessedWeatherReading reading) =>
         new(
             reading.HasTemperature ? reading.TemperatureC : null,
             reading.HasHumidity ? reading.HumidityPercent : null,
@@ -20,6 +20,6 @@ public static class MeterologyReadingExtensions
             reading.HasGasResistance ? reading.GasResistanceOhms : null
         );
 
-    public static MeterologyState CalculateMeterology(this in ProcessedWeatherReading reading) =>
-        MeterologyCalculator.Calculate(reading.ToMeterologyInput());
+    public static MeteorologyState CalculateMeteorology(this in ProcessedWeatherReading reading) =>
+        MeteorologyCalculator.Calculate(reading.ToMeteorologyInput());
 }

@@ -1,6 +1,6 @@
-namespace MeteoStation.Meterology;
+namespace MeteoStation.Meteorology;
 
-public static class MeterologyConstants
+public static class MeteorologyConstants
 {
     public const double KelvinOffsetCelsius = 273.15;
     public const double HumidexKelvinOffsetCelsius = 273.16;

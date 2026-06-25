@@ -1,5 +1,5 @@
-﻿using MeteoStation.Abstractions.Telemetry;
-using MeteoStation.Meterology;
+using MeteoStation.Abstractions.Telemetry;
+using MeteoStation.Meteorology;
 
 namespace MeteoStation.Host.UiModels;
 
@@ -19,7 +19,7 @@ public readonly record struct StationLatestView(
     double AbsoluteHumidityGM3,
     double GasScorePercent,
     double? PressureTrendHPa1h,
-    MeterologyState Meterology,
+    MeteorologyState Meteorology,
     ReadingFieldFlags Fields,
     ReadingQuality Quality,
     bool IsWarmup,

@@ -1,4 +1,4 @@
-﻿using System.Buffers;
+using System.Buffers;
 using System.Globalization;
 using System.Net;
 using System.Text;
@@ -7,7 +7,7 @@ using MeteoStation.Abstractions.Storage;
 using MeteoStation.Abstractions.Telemetry;
 using MeteoStation.Configuration;
 using MeteoStation.Host.Queries;
-using MeteoStation.Meterology;
+using MeteoStation.Meteorology;
 
 namespace MeteoStation.Host.Endpoints;
 
@@ -101,6 +101,22 @@ internal static class SvgChartRenderer
     private const int TargetTimeTickIntervals = 4;
     private const int MaxTimeTickCount = 6;
     private const int MaxRenderedPoints = 1800;
+    private const int ChartBorderInset = 1;
+    private const int TimeAxisLabelBottomOffset = 16;
+    private const int UnitLabelTopOffset = 18;
+    private const double LatestValueRightSideClearance = 112.0;
+    private const double LatestValueHorizontalOffset = 15.0;
+    private const double LatestValueVerticalOffset = 13.0;
+    private const double LatestValueTopClampPadding = 18.0;
+    private const double LatestValueBottomClampPadding = 8.0;
+    private const double LatestValueTextAverageCharWidth = 8.0;
+    private const double LatestValueTextHorizontalPadding = 18.0;
+    private const double LatestValueLabelMinWidth = 58.0;
+    private const double LatestValueLabelMaxWidth = 132.0;
+    private const double LatestValueRectHorizontalInset = 8.0;
+    private const double LatestValueRectTextBaselineOffset = 17.0;
+    private const int LatestValueRectHeight = 24;
+    private const int LatestValueRectRadius = 6;
     private static ReadOnlySpan<long> TimeTickSteps =>
         [
             TimeSpan.TicksPerSecond,
@@ -901,16 +917,26 @@ internal static class SvgChartRenderer
         string axisMaxText = FormatValue(axisMax, details.Unit);
         string scaleText = ChartScale.GetDisplayName(scaleMode);
         string timeScaleText = ChartTimeScale.GetDisplayName(timeScaleMode);
-        int innerWidth = ChartWidth - 1;
-        int innerHeight = ChartHeight - 1;
-        int timeAxisLabelY = ChartHeight - 16;
-        int unitLabelY = PlotTop - 18;
-        bool labelOnRight = lastX <= PlotRight - 112.0;
-        double latestLabelX = labelOnRight ? lastX + 15.0 : lastX - 15.0;
-        double latestLabelY = Math.Clamp(lastY - 13.0, PlotTop + 18.0, PlotBottom - 8.0);
-        double latestLabelWidth = Math.Clamp((currentText.Length * 8.0) + 18.0, 58.0, 132.0);
-        double latestLabelRectX = labelOnRight ? latestLabelX - 8.0 : latestLabelX + 8.0 - latestLabelWidth;
-        double latestLabelRectY = latestLabelY - 17.0;
+        int innerWidth = ChartWidth - ChartBorderInset;
+        int innerHeight = ChartHeight - ChartBorderInset;
+        int timeAxisLabelY = ChartHeight - TimeAxisLabelBottomOffset;
+        int unitLabelY = PlotTop - UnitLabelTopOffset;
+        bool labelOnRight = lastX <= PlotRight - LatestValueRightSideClearance;
+        double latestLabelX = labelOnRight ? lastX + LatestValueHorizontalOffset : lastX - LatestValueHorizontalOffset;
+        double latestLabelY = Math.Clamp(
+            lastY - LatestValueVerticalOffset,
+            PlotTop + LatestValueTopClampPadding,
+            PlotBottom - LatestValueBottomClampPadding
+        );
+        double latestLabelWidth = Math.Clamp(
+            (currentText.Length * LatestValueTextAverageCharWidth) + LatestValueTextHorizontalPadding,
+            LatestValueLabelMinWidth,
+            LatestValueLabelMaxWidth
+        );
+        double latestLabelRectX = labelOnRight
+            ? latestLabelX - LatestValueRectHorizontalInset
+            : latestLabelX + LatestValueRectHorizontalInset - latestLabelWidth;
+        double latestLabelRectY = latestLabelY - LatestValueRectTextBaselineOffset;
         string latestLabelAnchor = labelOnRight ? "start" : "end";
 
         return string.Create(
@@ -949,7 +975,7 @@ internal static class SvgChartRenderer
               <circle cx="{firstX:0.0}" cy="{firstY:0.0}" r="3.4" fill="#101218" stroke="{details.ColorStart}" stroke-opacity="0.72" stroke-width="2" />
             </g>
             <circle cx="{lastX:0.0}" cy="{lastY:0.0}" r="5.4" fill="#101218" stroke="{details.ColorEnd}" stroke-width="2.6" />
-            <rect x="{latestLabelRectX:0.0}" y="{latestLabelRectY:0.0}" width="{latestLabelWidth:0.0}" height="24" rx="6" ry="6" fill="#101218" fill-opacity="0.92" stroke="{details.ColorEnd}" stroke-opacity="0.42" stroke-width="1" />
+            <rect x="{latestLabelRectX:0.0}" y="{latestLabelRectY:0.0}" width="{latestLabelWidth:0.0}" height="{LatestValueRectHeight}" rx="{LatestValueRectRadius}" ry="{LatestValueRectRadius}" fill="#101218" fill-opacity="0.92" stroke="{details.ColorEnd}" stroke-opacity="0.42" stroke-width="1" />
             <text x="{latestLabelX:0.0}" y="{latestLabelY:0.0}" font-family="system-ui, sans-serif" font-size="13" font-weight="800" fill="#f8fafc" text-anchor="{latestLabelAnchor}">{safeCurrentText}</text>
             </svg>
             """
@@ -1679,109 +1705,110 @@ internal static class SvgChartRenderer
                 return row.PressureTrendHPa1h is not null;
         }
 
-        var meterology = row.CalculateMeterology();
+        var meteorology = row.CalculateMeteorology();
 
         double? derivedValue = metric switch
         {
-            "relative_humidity_ratio" => meterology.RelativeHumidityRatio,
-            "dew" or "dewpoint" or "dew_point" or "dew_point_c" => meterology.DewPointC,
-            "frost" or "frost_point" or "frost_point_c" => meterology.FrostPointC,
-            "wet_bulb" or "wet_bulb_temperature" or "wet_bulb_temperature_c" => meterology.WetBulbTemperatureC,
-            "dew_point_depression" or "dew_point_depression_c" => meterology.DewPointDepressionC,
-            "saturation_vapor_pressure" or "saturation_vapor_pressure_hpa" => meterology.SaturationVaporPressureHPa,
+            "relative_humidity_ratio" => meteorology.RelativeHumidityRatio,
+            "dew" or "dewpoint" or "dew_point" or "dew_point_c" => meteorology.DewPointC,
+            "frost" or "frost_point" or "frost_point_c" => meteorology.FrostPointC,
+            "wet_bulb" or "wet_bulb_temperature" or "wet_bulb_temperature_c" => meteorology.WetBulbTemperatureC,
+            "dew_point_depression" or "dew_point_depression_c" => meteorology.DewPointDepressionC,
+            "saturation_vapor_pressure" or "saturation_vapor_pressure_hpa" => meteorology.SaturationVaporPressureHPa,
             "saturation_vapor_pressure_over_ice" or "saturation_vapor_pressure_over_ice_hpa" =>
-                meterology.SaturationVaporPressureOverIceHPa,
+                meteorology.SaturationVaporPressureOverIceHPa,
             "vapor_pressure" or "actual_vapor_pressure" or "actual_vapor_pressure_hpa" =>
-                meterology.ActualVaporPressureHPa,
-            "vpd" or "vapor_pressure_deficit" or "vapor_pressure_deficit_hpa" => meterology.VaporPressureDeficitHPa,
-            "absolute_humidity" or "absolutehumidity" or "absolute_humidity_g_m3" => meterology.AbsoluteHumidityGM3,
-            "mixing_ratio" or "mixing_ratio_g_kg" => meterology.MixingRatioGKg,
-            "saturation_mixing_ratio" or "saturation_mixing_ratio_g_kg" => meterology.SaturationMixingRatioGKg,
-            "specific_humidity" or "specific_humidity_g_kg" => meterology.SpecificHumidityGKg,
-            "dry_air_partial_pressure" or "dry_air_partial_pressure_hpa" => meterology.DryAirPartialPressureHPa,
-            "dry_air_density" or "dry_air_density_kg_m3" => meterology.DryAirDensityKgM3,
-            "moist_air_density" or "moist_air_density_kg_m3" => meterology.MoistAirDensityKgM3,
-            "virtual_temperature" or "virtual_temperature_c" => meterology.VirtualTemperatureC,
-            "potential_temperature" or "potential_temperature_k" => meterology.PotentialTemperatureK,
+                meteorology.ActualVaporPressureHPa,
+            "vpd" or "vapor_pressure_deficit" or "vapor_pressure_deficit_hpa" => meteorology.VaporPressureDeficitHPa,
+            "absolute_humidity" or "absolutehumidity" or "absolute_humidity_g_m3" => meteorology.AbsoluteHumidityGM3,
+            "mixing_ratio" or "mixing_ratio_g_kg" => meteorology.MixingRatioGKg,
+            "saturation_mixing_ratio" or "saturation_mixing_ratio_g_kg" => meteorology.SaturationMixingRatioGKg,
+            "specific_humidity" or "specific_humidity_g_kg" => meteorology.SpecificHumidityGKg,
+            "dry_air_partial_pressure" or "dry_air_partial_pressure_hpa" => meteorology.DryAirPartialPressureHPa,
+            "dry_air_density" or "dry_air_density_kg_m3" => meteorology.DryAirDensityKgM3,
+            "moist_air_density" or "moist_air_density_kg_m3" => meteorology.MoistAirDensityKgM3,
+            "virtual_temperature" or "virtual_temperature_c" => meteorology.VirtualTemperatureC,
+            "potential_temperature" or "potential_temperature_k" => meteorology.PotentialTemperatureK,
             "virtual_potential_temperature" or "virtual_potential_temperature_k" =>
-                meterology.VirtualPotentialTemperatureK,
+                meteorology.VirtualPotentialTemperatureK,
             "equivalent_potential_temperature" or "equivalent_potential_temperature_k" =>
-                meterology.EquivalentPotentialTemperatureK,
+                meteorology.EquivalentPotentialTemperatureK,
             "wet_bulb_potential_temperature" or "wet_bulb_potential_temperature_k" =>
-                meterology.WetBulbPotentialTemperatureK,
-            "specific_enthalpy" or "specific_enthalpy_kj_kg" => meterology.SpecificEnthalpyKJKg,
-            "sensible_enthalpy" or "sensible_enthalpy_kj_kg" => meterology.SensibleEnthalpyKJKg,
-            "latent_enthalpy" or "latent_enthalpy_kj_kg" => meterology.LatentEnthalpyKJKg,
-            "sensible_heat_fraction" => meterology.SensibleHeatFraction,
-            "latent_heat_fraction" => meterology.LatentHeatFraction,
-            "moist_air_heat_capacity" or "moist_air_specific_heat_j_kg_k" => meterology.MoistAirSpecificHeatJPerKgK,
+                meteorology.WetBulbPotentialTemperatureK,
+            "specific_enthalpy" or "specific_enthalpy_kj_kg" => meteorology.SpecificEnthalpyKJKg,
+            "sensible_enthalpy" or "sensible_enthalpy_kj_kg" => meteorology.SensibleEnthalpyKJKg,
+            "latent_enthalpy" or "latent_enthalpy_kj_kg" => meteorology.LatentEnthalpyKJKg,
+            "sensible_heat_fraction" => meteorology.SensibleHeatFraction,
+            "latent_heat_fraction" => meteorology.LatentHeatFraction,
+            "moist_air_heat_capacity" or "moist_air_specific_heat_j_kg_k" => meteorology.MoistAirSpecificHeatJPerKgK,
             "moist_air_gas_constant" or "moist_air_specific_gas_constant_j_kg_k" =>
-                meterology.MoistAirSpecificGasConstantJPerKgK,
-            "heat_capacity_ratio" => meterology.HeatCapacityRatio,
-            "speed_of_sound" or "speed_of_sound_mps" => meterology.SpeedOfSoundMps,
-            "dynamic_viscosity" or "dynamic_viscosity_pa_s" => meterology.DynamicViscosityPaS,
-            "kinematic_viscosity" or "kinematic_viscosity_m2_s" => meterology.KinematicViscosityM2S,
-            "thermal_conductivity" or "thermal_conductivity_w_m_k" => meterology.ThermalConductivityWPerMK,
-            "thermal_diffusivity" or "thermal_diffusivity_m2_s" => meterology.ThermalDiffusivityM2S,
-            "prandtl_number" => meterology.PrandtlNumber,
-            "total_molar_density" or "total_molar_density_mol_m3" => meterology.TotalMolarDensityMolM3,
-            "water_vapor_molar_density" or "water_vapor_molar_density_mol_m3" => meterology.WaterVaporMolarDensityMolM3,
-            "water_vapor_molecules" or "water_vapor_molecules_m3" => meterology.WaterVaporMoleculesPerM3,
-            "dry_air_mole_fraction" => meterology.DryAirMoleFraction,
-            "water_vapor_mole_fraction" => meterology.WaterVaporMoleFraction,
-            "mean_molar_mass" or "mean_molar_mass_g_mol" => meterology.MeanMolarMassGPerMol,
-            "oxygen_partial_pressure" or "oxygen_partial_pressure_hpa" => meterology.OxygenPartialPressureHPa,
+                meteorology.MoistAirSpecificGasConstantJPerKgK,
+            "heat_capacity_ratio" => meteorology.HeatCapacityRatio,
+            "speed_of_sound" or "speed_of_sound_mps" => meteorology.SpeedOfSoundMps,
+            "dynamic_viscosity" or "dynamic_viscosity_pa_s" => meteorology.DynamicViscosityPaS,
+            "kinematic_viscosity" or "kinematic_viscosity_m2_s" => meteorology.KinematicViscosityM2S,
+            "thermal_conductivity" or "thermal_conductivity_w_m_k" => meteorology.ThermalConductivityWPerMK,
+            "thermal_diffusivity" or "thermal_diffusivity_m2_s" => meteorology.ThermalDiffusivityM2S,
+            "prandtl_number" => meteorology.PrandtlNumber,
+            "total_molar_density" or "total_molar_density_mol_m3" => meteorology.TotalMolarDensityMolM3,
+            "water_vapor_molar_density" or "water_vapor_molar_density_mol_m3" =>
+                meteorology.WaterVaporMolarDensityMolM3,
+            "water_vapor_molecules" or "water_vapor_molecules_m3" => meteorology.WaterVaporMoleculesPerM3,
+            "dry_air_mole_fraction" => meteorology.DryAirMoleFraction,
+            "water_vapor_mole_fraction" => meteorology.WaterVaporMoleFraction,
+            "mean_molar_mass" or "mean_molar_mass_g_mol" => meteorology.MeanMolarMassGPerMol,
+            "oxygen_partial_pressure" or "oxygen_partial_pressure_hpa" => meteorology.OxygenPartialPressureHPa,
             "lcl" or "lifted_condensation_level" or "lifted_condensation_level_m" =>
-                meterology.LiftedCondensationLevelM,
-            "pressure_altitude" or "pressure_altitude_m" => meterology.PressureAltitudeM,
-            "density_altitude" or "density_altitude_m" => meterology.DensityAltitudeM,
-            "relative_air_density" or "relative_air_density_percent" => meterology.RelativeAirDensityPercent,
+                meteorology.LiftedCondensationLevelM,
+            "pressure_altitude" or "pressure_altitude_m" => meteorology.PressureAltitudeM,
+            "density_altitude" or "density_altitude_m" => meteorology.DensityAltitudeM,
+            "relative_air_density" or "relative_air_density_percent" => meteorology.RelativeAirDensityPercent,
             "sea_level_pressure" or "sea_level_pressure_hpa" => !row.HasPressure
             || row.Endpoint.ElevationM is not double elevationM
-            || meterology.VirtualTemperatureC is not double virtualTemperatureC
+            || meteorology.VirtualTemperatureC is not double virtualTemperatureC
                 ? null
-                : MeterologyCalculator.CalculateSeaLevelPressureHPa(row.PressureHPa, elevationM, virtualTemperatureC),
+                : MeteorologyCalculator.CalculateSeaLevelPressureHPa(row.PressureHPa, elevationM, virtualTemperatureC),
             "vertical_speed" or "vertical_speed_mps" => !row.HasPressure
             || row.PressureTrendHPa1h is not double pressureTrendHPa1h
-            || meterology.VirtualTemperatureC is not double verticalTemperatureC
+            || meteorology.VirtualTemperatureC is not double verticalTemperatureC
                 ? null
-                : MeterologyCalculator.CalculateVerticalSpeedMps(
+                : MeteorologyCalculator.CalculateVerticalSpeedMps(
                     pressureTrendHPa1h,
                     row.PressureHPa,
                     verticalTemperatureC
                 ),
             "moist_static_energy" or "moist_static_energy_kj_kg" => !row.HasTemperature
             || row.Endpoint.ElevationM is not double moistStaticEnergyElevationM
-            || meterology.SpecificHumidityGKg is not double specificHumidityGKg
+            || meteorology.SpecificHumidityGKg is not double specificHumidityGKg
                 ? null
-                : MeterologyCalculator.CalculateMoistStaticEnergyKJKg(
+                : MeteorologyCalculator.CalculateMoistStaticEnergyKJKg(
                     row.TemperatureC,
                     specificHumidityGKg,
                     moistStaticEnergyElevationM
                 ),
-            "radio_refractivity" or "radio_refractivity_n" => meterology.RadioRefractivityN,
-            "refractive_index" => meterology.RefractiveIndex,
-            "heat_index" or "heat_index_c" => meterology.HeatIndexC,
-            "humidex" or "humidex_c" => meterology.HumidexC,
-            "apparent_temperature" or "apparent_temperature_c" => meterology.ApparentTemperatureC,
-            "cloud_base" or "cloud_base_estimate" or "cloud_base_estimate_m" => meterology.CloudBaseEstimateM,
+            "radio_refractivity" or "radio_refractivity_n" => meteorology.RadioRefractivityN,
+            "refractive_index" => meteorology.RefractiveIndex,
+            "heat_index" or "heat_index_c" => meteorology.HeatIndexC,
+            "humidex" or "humidex_c" => meteorology.HumidexC,
+            "apparent_temperature" or "apparent_temperature_c" => meteorology.ApparentTemperatureC,
+            "cloud_base" or "cloud_base_estimate" or "cloud_base_estimate_m" => meteorology.CloudBaseEstimateM,
             "humidifier_control_error" or "humidifier_control_error_percent" =>
-                meterology.HumidifierControlErrorPercent,
+                meteorology.HumidifierControlErrorPercent,
             "dehumidifier_control_error" or "dehumidifier_control_error_percent" =>
-                meterology.DehumidifierControlErrorPercent,
-            "condensation_risk" or "condensation_risk_percent" => meterology.CondensationRiskPercent,
-            "gas_score" or "iaq" or "gas_score_percent" => meterology.GasScorePercent,
-            "estimated_iaq" or "estimated_iaq_index" => meterology.EstimatedIaqIndex,
+                meteorology.DehumidifierControlErrorPercent,
+            "condensation_risk" or "condensation_risk_percent" => meteorology.CondensationRiskPercent,
+            "gas_score" or "iaq" or "gas_score_percent" => meteorology.GasScorePercent,
+            "estimated_iaq" or "estimated_iaq_index" => meteorology.EstimatedIaqIndex,
             "humidity_compensated_gas_score" or "humidity_compensated_gas_score_percent" =>
-                meterology.HumidityCompensatedGasScorePercent,
-            "gas_load" or "gas_load_percent" => meterology.GasLoadPercent,
-            "estimated_eco2" or "estimated_eco2_ppm" => meterology.EstimatedEco2Ppm,
-            "estimated_bvoc" or "estimated_bvoc_ppm" => meterology.EstimatedBvocPpm,
-            "gas_conductance" or "gas_conductance_micro_siemens" => meterology.GasConductanceMicroSiemens,
-            "gas_baseline_ratio" => meterology.GasBaselineRatio,
-            "log_gas_resistance" or "log10_gas_resistance" => meterology.Log10GasResistance,
-            "gas_baseline_log_delta" or "gas_baseline_log10_delta" => meterology.GasBaselineLog10Delta,
-            "boiling_point" or "boiling_point_c" => meterology.BoilingPointC,
+                meteorology.HumidityCompensatedGasScorePercent,
+            "gas_load" or "gas_load_percent" => meteorology.GasLoadPercent,
+            "estimated_eco2" or "estimated_eco2_ppm" => meteorology.EstimatedEco2Ppm,
+            "estimated_bvoc" or "estimated_bvoc_ppm" => meteorology.EstimatedBvocPpm,
+            "gas_conductance" or "gas_conductance_micro_siemens" => meteorology.GasConductanceMicroSiemens,
+            "gas_baseline_ratio" => meteorology.GasBaselineRatio,
+            "log_gas_resistance" or "log10_gas_resistance" => meteorology.Log10GasResistance,
+            "gas_baseline_log_delta" or "gas_baseline_log10_delta" => meteorology.GasBaselineLog10Delta,
+            "boiling_point" or "boiling_point_c" => meteorology.BoilingPointC,
             _ => row.HasTemperature ? row.TemperatureC : null,
         };
 

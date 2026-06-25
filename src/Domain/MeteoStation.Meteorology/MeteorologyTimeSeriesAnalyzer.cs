@@ -1,6 +1,6 @@
-namespace MeteoStation.Meterology;
+namespace MeteoStation.Meteorology;
 
-public static class MeterologyTimeSeriesAnalyzer
+public static class MeteorologyTimeSeriesAnalyzer
 {
     public static TimeSeriesStatistics? CalculateStatistics(
         TimeSeriesPoint[] points,
@@ -215,13 +215,13 @@ public static class MeterologyTimeSeriesAnalyzer
     public static TimeSeriesCorrelation? CalculateCorrelation(
         TimeSeriesPoint[] leftPoints,
         TimeSeriesPoint[] rightPoints,
-        int maxLagSteps = MeterologyConstants.CrossCorrelationMaximumLagSteps
+        int maxLagSteps = MeteorologyConstants.CrossCorrelationMaximumLagSteps
     ) => CalculateCorrelation(leftPoints.AsSpan(), rightPoints.AsSpan(), maxLagSteps);
 
     public static TimeSeriesCorrelation? CalculateCorrelation(
         ReadOnlySpan<TimeSeriesPoint> leftPoints,
         ReadOnlySpan<TimeSeriesPoint> rightPoints,
-        int maxLagSteps = MeterologyConstants.CrossCorrelationMaximumLagSteps
+        int maxLagSteps = MeteorologyConstants.CrossCorrelationMaximumLagSteps
     )
     {
         double[] leftValues;
@@ -291,7 +291,7 @@ public static class MeterologyTimeSeriesAnalyzer
 
     public static TimeSeriesChangePoint[] DetectChangePoints(
         TimeSeriesPoint[] points,
-        double sigmaThreshold = MeterologyConstants.TimeSeriesChangePointSigmaThreshold
+        double sigmaThreshold = MeteorologyConstants.TimeSeriesChangePointSigmaThreshold
     )
     {
         if (points.Length < 2)
@@ -450,44 +450,44 @@ public static class MeterologyTimeSeriesAnalyzer
         );
     }
 
-    public static MeterologyAirQualityAssessment AssessAirQuality(MeterologyObservation[] observations)
+    public static MeteorologyAirQualityAssessment AssessAirQuality(MeteorologyObservation[] observations)
     {
         if (observations.Length == 0)
         {
             return default;
         }
 
-        MeterologyObservation[] orderedObservations = [.. observations];
+        MeteorologyObservation[] orderedObservations = [.. observations];
         Array.Sort(
             orderedObservations,
             static (leftObservation, rightObservation) =>
                 leftObservation.ObservedAtUtc.CompareTo(rightObservation.ObservedAtUtc)
         );
 
-        MeterologyObservation latestObservation = orderedObservations[^1];
+        MeteorologyObservation latestObservation = orderedObservations[^1];
         double[] gasResistanceValues = new double[orderedObservations.Length];
         int gasResistanceCount = 0;
         double? staticIaqIndex = null;
         double? peakGasLoadPercent = null;
         for (int observationIndex = 0; observationIndex < orderedObservations.Length; observationIndex++)
         {
-            MeterologyObservation observation = orderedObservations[observationIndex];
+            MeteorologyObservation observation = orderedObservations[observationIndex];
             if (observation.GasResistanceOhms is double gasResistanceOhms)
             {
                 gasResistanceValues[gasResistanceCount] = gasResistanceOhms;
                 gasResistanceCount++;
             }
 
-            if (observation.Meterology.EstimatedIaqIndex is double estimatedIaqIndex)
+            if (observation.Meteorology.EstimatedIaqIndex is double estimatedIaqIndex)
             {
                 staticIaqIndex = staticIaqIndex is null
                     ? estimatedIaqIndex
-                    : (MeterologyConstants.StaticIaqSmoothingFactor * estimatedIaqIndex)
-                        + ((1.0 - MeterologyConstants.StaticIaqSmoothingFactor) * staticIaqIndex.Value);
+                    : (MeteorologyConstants.StaticIaqSmoothingFactor * estimatedIaqIndex)
+                        + ((1.0 - MeteorologyConstants.StaticIaqSmoothingFactor) * staticIaqIndex.Value);
             }
 
             if (
-                observation.Meterology.GasLoadPercent is double gasLoadPercent
+                observation.Meteorology.GasLoadPercent is double gasLoadPercent
                 && (peakGasLoadPercent is null || gasLoadPercent > peakGasLoadPercent.Value)
             )
             {
@@ -509,7 +509,7 @@ public static class MeterologyTimeSeriesAnalyzer
             || longTermGasBaselineOhms is not double longTermBaselineOhms
                 ? null
                 : Math.Clamp(latestGasResistanceOhms / longTermBaselineOhms, 0.0, 1.0)
-                    * MeterologyConstants.PercentScale;
+                    * MeteorologyConstants.PercentScale;
         int? iaqAccuracyLevel =
             gasResistanceCount == 0 ? null : CalculateIaqAccuracyLevel(gasResistanceCount, durationHours);
         double? gasStabilizationPercent = driftCompensatedGasScorePercent is not double stabilizedGasScorePercent
@@ -538,17 +538,17 @@ public static class MeterologyTimeSeriesAnalyzer
         double? sensorFoulingRiskPercent = CalculateSensorFoulingRiskPercent(orderedObservations);
         double? enclosureAirflowQualityPercent = sensorFoulingRiskPercent is null
             ? null
-            : MeterologyConstants.PercentScale - sensorFoulingRiskPercent.Value;
+            : MeteorologyConstants.PercentScale - sensorFoulingRiskPercent.Value;
         double? moldRiskPercent = CalculateMoldRiskPercent(latestObservation);
         double? heatStressRiskPercent = CalculateHeatStressRiskPercent(latestObservation);
 
-        return new MeterologyAirQualityAssessment(
-            latestObservation.Meterology.EstimatedIaqIndex,
+        return new MeteorologyAirQualityAssessment(
+            latestObservation.Meteorology.EstimatedIaqIndex,
             staticIaqIndex,
             iaqAccuracyLevel,
-            latestObservation.Meterology.EstimatedEco2Ppm,
-            latestObservation.Meterology.EstimatedBvocPpm,
-            latestObservation.Meterology.HumidityCompensatedGasScorePercent,
+            latestObservation.Meteorology.EstimatedEco2Ppm,
+            latestObservation.Meteorology.EstimatedBvocPpm,
+            latestObservation.Meteorology.HumidityCompensatedGasScorePercent,
             longTermGasBaselineOhms,
             driftCompensatedGasScorePercent,
             gasStabilizationPercent,
@@ -571,22 +571,22 @@ public static class MeterologyTimeSeriesAnalyzer
         );
     }
 
-    public static MeterologyDetectedEvent[] DetectEvents(MeterologyObservation[] observations)
+    public static MeteorologyDetectedEvent[] DetectEvents(MeteorologyObservation[] observations)
     {
         if (observations.Length < 2)
         {
             return [];
         }
 
-        MeterologyObservation[] orderedObservations = [.. observations];
+        MeteorologyObservation[] orderedObservations = [.. observations];
         Array.Sort(
             orderedObservations,
             static (leftObservation, rightObservation) =>
                 leftObservation.ObservedAtUtc.CompareTo(rightObservation.ObservedAtUtc)
         );
 
-        var detectedEvents = new List<MeterologyDetectedEvent>();
-        MeterologyObservation latestObservation = orderedObservations[^1];
+        var detectedEvents = new List<MeteorologyDetectedEvent>();
+        MeteorologyObservation latestObservation = orderedObservations[^1];
 
         DetectHumidityEvents(orderedObservations, latestObservation, detectedEvents);
         DetectPressureEvents(orderedObservations, latestObservation, detectedEvents);
@@ -740,7 +740,7 @@ public static class MeterologyTimeSeriesAnalyzer
             double? autocorrelation = CalculateAutocorrelation(orderedPoints, lagSteps);
             if (
                 autocorrelation is not null
-                && Math.Abs(autocorrelation.Value) <= MeterologyConstants.DecorrelationAutocorrelationThreshold
+                && Math.Abs(autocorrelation.Value) <= MeteorologyConstants.DecorrelationAutocorrelationThreshold
             )
             {
                 return lagSteps * averageIntervalHours;
@@ -776,7 +776,7 @@ public static class MeterologyTimeSeriesAnalyzer
         }
 
         DateTimeOffset referenceTime = orderedPoints[0].ObservedAtUtc;
-        double angularFrequency = (2.0 * Math.PI) / MeterologyConstants.DiurnalCyclePeriodHours;
+        double angularFrequency = (2.0 * Math.PI) / MeteorologyConstants.DiurnalCyclePeriodHours;
         double cosineAccumulator = 0.0;
         double sineAccumulator = 0.0;
 
@@ -795,11 +795,11 @@ public static class MeterologyTimeSeriesAnalyzer
             (
                 Math.Atan2(sineAccumulator, cosineAccumulator)
                 / (2.0 * Math.PI)
-                * MeterologyConstants.DiurnalCyclePeriodHours
-            ) % MeterologyConstants.DiurnalCyclePeriodHours;
+                * MeteorologyConstants.DiurnalCyclePeriodHours
+            ) % MeteorologyConstants.DiurnalCyclePeriodHours;
         if (phaseHourUtc < 0.0)
         {
-            phaseHourUtc += MeterologyConstants.DiurnalCyclePeriodHours;
+            phaseHourUtc += MeteorologyConstants.DiurnalCyclePeriodHours;
         }
 
         return (amplitude, phaseHourUtc);
@@ -807,7 +807,7 @@ public static class MeterologyTimeSeriesAnalyzer
 
     private static TimeSeriesChangePoint[] DetectChangePointsFromOrderedPoints(
         TimeSeriesPoint[] orderedPoints,
-        double sigmaThreshold = MeterologyConstants.TimeSeriesChangePointSigmaThreshold
+        double sigmaThreshold = MeteorologyConstants.TimeSeriesChangePointSigmaThreshold
     )
     {
         if (orderedPoints.Length < 2)
@@ -862,7 +862,7 @@ public static class MeterologyTimeSeriesAnalyzer
 
     private static int CountChangePointsFromOrderedPoints(
         TimeSeriesPoint[] orderedPoints,
-        double sigmaThreshold = MeterologyConstants.TimeSeriesChangePointSigmaThreshold
+        double sigmaThreshold = MeteorologyConstants.TimeSeriesChangePointSigmaThreshold
     )
     {
         if (orderedPoints.Length < 2)
@@ -1071,8 +1071,8 @@ public static class MeterologyTimeSeriesAnalyzer
     }
 
     private static double? CalculateLatestRollingExtreme(
-        MeterologyObservation[] orderedObservations,
-        Func<MeterologyObservation, double?> valueSelector,
+        MeteorologyObservation[] orderedObservations,
+        Func<MeteorologyObservation, double?> valueSelector,
         bool findMaximum
     )
     {
@@ -1109,16 +1109,16 @@ public static class MeterologyTimeSeriesAnalyzer
     private static int CalculateIaqAccuracyLevel(int gasSampleCount, double durationHours)
     {
         if (
-            gasSampleCount >= MeterologyConstants.IaqAccuracyMinimumStableSamples
-            && durationHours >= MeterologyConstants.IaqAccuracyMinimumStableHours
+            gasSampleCount >= MeteorologyConstants.IaqAccuracyMinimumStableSamples
+            && durationHours >= MeteorologyConstants.IaqAccuracyMinimumStableHours
         )
         {
             return 3;
         }
 
         if (
-            gasSampleCount >= MeterologyConstants.IaqAccuracyMinimumWarmupSamples
-            && durationHours >= MeterologyConstants.IaqAccuracyMinimumWarmupHours
+            gasSampleCount >= MeteorologyConstants.IaqAccuracyMinimumWarmupSamples
+            && durationHours >= MeteorologyConstants.IaqAccuracyMinimumWarmupHours
         )
         {
             return 2;
@@ -1130,30 +1130,30 @@ public static class MeterologyTimeSeriesAnalyzer
     private static double CalculateGasStabilizationPercent(double durationHours, double driftCompensatedGasScorePercent)
     {
         double timeCoveragePercent =
-            Math.Clamp(durationHours / MeterologyConstants.GasStabilizationTargetHours, 0.0, 1.0)
-            * MeterologyConstants.PercentScale;
+            Math.Clamp(durationHours / MeteorologyConstants.GasStabilizationTargetHours, 0.0, 1.0)
+            * MeteorologyConstants.PercentScale;
         double baselineClosenessPercent =
-            MeterologyConstants.PercentScale
-            - Math.Abs(MeterologyConstants.PercentScale - driftCompensatedGasScorePercent);
+            MeteorologyConstants.PercentScale
+            - Math.Abs(MeteorologyConstants.PercentScale - driftCompensatedGasScorePercent);
 
         return Math.Clamp((timeCoveragePercent + baselineClosenessPercent) / 2.0, 0.0, 100.0);
     }
 
-    private static double? CalculateOccupancyLikelihoodPercent(MeterologyObservation[] orderedObservations)
+    private static double? CalculateOccupancyLikelihoodPercent(MeteorologyObservation[] orderedObservations)
     {
-        MeterologyObservation latestObservation = orderedObservations[^1];
-        MeterologyObservation? referenceObservation = GetWindowReferenceObservation(
+        MeteorologyObservation latestObservation = orderedObservations[^1];
+        MeteorologyObservation? referenceObservation = GetWindowReferenceObservation(
             orderedObservations,
-            latestObservation.ObservedAtUtc - MeterologyConstants.ShortEventWindow
+            latestObservation.ObservedAtUtc - MeteorologyConstants.ShortEventWindow
         );
         if (
             referenceObservation is null
-            || latestObservation.Meterology.AbsoluteHumidityGM3 is not double latestAbsoluteHumidityGM3
-            || referenceObservation.Value.Meterology.AbsoluteHumidityGM3 is not double referenceAbsoluteHumidityGM3
+            || latestObservation.Meteorology.AbsoluteHumidityGM3 is not double latestAbsoluteHumidityGM3
+            || referenceObservation.Value.Meteorology.AbsoluteHumidityGM3 is not double referenceAbsoluteHumidityGM3
             || latestObservation.TemperatureC is not double latestTemperatureC
             || referenceObservation.Value.TemperatureC is not double referenceTemperatureC
-            || latestObservation.Meterology.GasLoadPercent is not double latestGasLoadPercent
-            || referenceObservation.Value.Meterology.GasLoadPercent is not double referenceGasLoadPercent
+            || latestObservation.Meteorology.GasLoadPercent is not double latestGasLoadPercent
+            || referenceObservation.Value.Meteorology.GasLoadPercent is not double referenceGasLoadPercent
         )
         {
             return null;
@@ -1161,17 +1161,17 @@ public static class MeterologyTimeSeriesAnalyzer
 
         double humiditySignal = Math.Clamp(
             (latestAbsoluteHumidityGM3 - referenceAbsoluteHumidityGM3)
-                / MeterologyConstants.OccupancyHumidityRiseThresholdGM3,
+                / MeteorologyConstants.OccupancyHumidityRiseThresholdGM3,
             0.0,
             1.0
         );
         double temperatureSignal = Math.Clamp(
-            (latestTemperatureC - referenceTemperatureC) / MeterologyConstants.OccupancyTemperatureRiseThresholdC,
+            (latestTemperatureC - referenceTemperatureC) / MeteorologyConstants.OccupancyTemperatureRiseThresholdC,
             0.0,
             1.0
         );
         double gasSignal = Math.Clamp(
-            (latestGasLoadPercent - referenceGasLoadPercent) / MeterologyConstants.OccupancyGasLoadThresholdPercent,
+            (latestGasLoadPercent - referenceGasLoadPercent) / MeteorologyConstants.OccupancyGasLoadThresholdPercent,
             0.0,
             1.0
         );
@@ -1183,19 +1183,19 @@ public static class MeterologyTimeSeriesAnalyzer
         );
     }
 
-    private static double? CalculateVentilationEffectivenessPercent(MeterologyObservation[] orderedObservations)
+    private static double? CalculateVentilationEffectivenessPercent(MeteorologyObservation[] orderedObservations)
     {
-        MeterologyObservation latestObservation = orderedObservations[^1];
-        MeterologyObservation? referenceObservation = GetWindowReferenceObservation(
+        MeteorologyObservation latestObservation = orderedObservations[^1];
+        MeteorologyObservation? referenceObservation = GetWindowReferenceObservation(
             orderedObservations,
-            latestObservation.ObservedAtUtc - MeterologyConstants.ShortEventWindow
+            latestObservation.ObservedAtUtc - MeteorologyConstants.ShortEventWindow
         );
         if (
             referenceObservation is null
             || latestObservation.GasResistanceOhms is not double latestGasResistanceOhms
             || referenceObservation.Value.GasResistanceOhms is not double referenceGasResistanceOhms
-            || latestObservation.Meterology.AbsoluteHumidityGM3 is not double latestAbsoluteHumidityGM3
-            || referenceObservation.Value.Meterology.AbsoluteHumidityGM3 is not double referenceAbsoluteHumidityGM3
+            || latestObservation.Meteorology.AbsoluteHumidityGM3 is not double latestAbsoluteHumidityGM3
+            || referenceObservation.Value.Meteorology.AbsoluteHumidityGM3 is not double referenceAbsoluteHumidityGM3
         )
         {
             return null;
@@ -1203,15 +1203,15 @@ public static class MeterologyTimeSeriesAnalyzer
 
         double gasRecoveryPercent =
             ((latestGasResistanceOhms - referenceGasResistanceOhms) / referenceGasResistanceOhms)
-            * MeterologyConstants.PercentScale;
+            * MeteorologyConstants.PercentScale;
         double gasSignal = Math.Clamp(
-            gasRecoveryPercent / MeterologyConstants.VentilationRecoveryThresholdPercent,
+            gasRecoveryPercent / MeteorologyConstants.VentilationRecoveryThresholdPercent,
             0.0,
             1.0
         );
         double humiditySignal = Math.Clamp(
             (referenceAbsoluteHumidityGM3 - latestAbsoluteHumidityGM3)
-                / MeterologyConstants.VentilationHumidityDropThresholdGM3,
+                / MeteorologyConstants.VentilationHumidityDropThresholdGM3,
             0.0,
             1.0
         );
@@ -1219,16 +1219,16 @@ public static class MeterologyTimeSeriesAnalyzer
         return Math.Clamp(((0.60 * gasSignal) + (0.40 * humiditySignal)) * 100.0, 0.0, 100.0);
     }
 
-    private static double? CalculateGasRecoveryTimeMinutes(MeterologyObservation[] orderedObservations)
+    private static double? CalculateGasRecoveryTimeMinutes(MeteorologyObservation[] orderedObservations)
     {
-        MeterologyObservation peakGasLoadObservation = default;
+        MeteorologyObservation peakGasLoadObservation = default;
         double peakGasLoadPercent = double.MinValue;
         bool foundGasLoad = false;
         for (int observationIndex = 0; observationIndex < orderedObservations.Length; observationIndex++)
         {
-            MeterologyObservation observation = orderedObservations[observationIndex];
+            MeteorologyObservation observation = orderedObservations[observationIndex];
             if (
-                observation.Meterology.GasLoadPercent is double gasLoadPercent
+                observation.Meteorology.GasLoadPercent is double gasLoadPercent
                 && (!foundGasLoad || gasLoadPercent > peakGasLoadPercent)
             )
             {
@@ -1247,7 +1247,7 @@ public static class MeterologyTimeSeriesAnalyzer
         bool foundPeak = false;
         for (int observationIndex = 0; observationIndex < orderedObservations.Length; observationIndex++)
         {
-            MeterologyObservation observation = orderedObservations[observationIndex];
+            MeteorologyObservation observation = orderedObservations[observationIndex];
             if (!foundPeak)
             {
                 if (observation.ObservedAtUtc == peakGasLoadObservation.ObservedAtUtc)
@@ -1259,7 +1259,7 @@ public static class MeterologyTimeSeriesAnalyzer
             }
 
             if (
-                observation.Meterology.GasLoadPercent is not double gasLoadPercent
+                observation.Meteorology.GasLoadPercent is not double gasLoadPercent
                 || gasLoadPercent > recoveryThresholdPercent
             )
             {
@@ -1272,28 +1272,28 @@ public static class MeterologyTimeSeriesAnalyzer
         return null;
     }
 
-    private static double? CalculateVocExposurePercentHours(MeterologyObservation[] orderedObservations)
+    private static double? CalculateVocExposurePercentHours(MeteorologyObservation[] orderedObservations)
     {
         TimeSeriesPoint[] gasLoadPoints = CreateTimeSeriesPoints(
             orderedObservations,
-            static observation => observation.Meterology.GasLoadPercent
+            static observation => observation.Meteorology.GasLoadPercent
         );
         TimeSeriesStatistics? statistics = CalculateStatistics(gasLoadPoints);
         return statistics?.IntegralValueHours;
     }
 
-    private static List<DateTimeOffset> DetectGasLoadEpisodes(MeterologyObservation[] orderedObservations)
+    private static List<DateTimeOffset> DetectGasLoadEpisodes(MeteorologyObservation[] orderedObservations)
     {
         var gasEventTimes = new List<DateTimeOffset>();
         bool inEpisode = false;
         for (int observationIndex = 0; observationIndex < orderedObservations.Length; observationIndex++)
         {
-            if (orderedObservations[observationIndex].Meterology.GasLoadPercent is not double gasLoadPercent)
+            if (orderedObservations[observationIndex].Meteorology.GasLoadPercent is not double gasLoadPercent)
             {
                 continue;
             }
 
-            if (gasLoadPercent >= MeterologyConstants.CookingGasLoadThresholdPercent)
+            if (gasLoadPercent >= MeteorologyConstants.CookingGasLoadThresholdPercent)
             {
                 if (!inEpisode)
                 {
@@ -1326,17 +1326,17 @@ public static class MeterologyTimeSeriesAnalyzer
         return totalRecurrenceHours / (eventTimes.Count - 1);
     }
 
-    private static double? CalculateVentilationDecayRatePerHour(MeterologyObservation[] orderedObservations)
+    private static double? CalculateVentilationDecayRatePerHour(MeteorologyObservation[] orderedObservations)
     {
-        MeterologyObservation latestObservation = orderedObservations[^1];
-        MeterologyObservation? referenceObservation = GetWindowReferenceObservation(
+        MeteorologyObservation latestObservation = orderedObservations[^1];
+        MeteorologyObservation? referenceObservation = GetWindowReferenceObservation(
             orderedObservations,
-            latestObservation.ObservedAtUtc - MeterologyConstants.ShortEventWindow
+            latestObservation.ObservedAtUtc - MeteorologyConstants.ShortEventWindow
         );
         if (
             referenceObservation is null
-            || referenceObservation.Value.Meterology.GasLoadPercent is not double referenceGasLoadPercent
-            || latestObservation.Meterology.GasLoadPercent is not double latestGasLoadPercent
+            || referenceObservation.Value.Meteorology.GasLoadPercent is not double referenceGasLoadPercent
+            || latestObservation.Meteorology.GasLoadPercent is not double latestGasLoadPercent
             || latestGasLoadPercent <= 0.0
             || referenceGasLoadPercent <= latestGasLoadPercent
         )
@@ -1353,28 +1353,28 @@ public static class MeterologyTimeSeriesAnalyzer
         return Math.Log(referenceGasLoadPercent / latestGasLoadPercent) / elapsedHours;
     }
 
-    private static double? CalculateMoldRiskPercent(MeterologyObservation latestObservation)
+    private static double? CalculateMoldRiskPercent(MeteorologyObservation latestObservation)
     {
         if (
             latestObservation.RelativeHumidityPercent is not double relativeHumidityPercent
-            || latestObservation.Meterology.DewPointDepressionC is not double dewPointDepressionC
+            || latestObservation.Meteorology.DewPointDepressionC is not double dewPointDepressionC
         )
         {
             return null;
         }
 
         double humiditySignal = Math.Clamp(
-            (relativeHumidityPercent - MeterologyConstants.MoldRiskRelativeHumidityOnsetPercent)
+            (relativeHumidityPercent - MeteorologyConstants.MoldRiskRelativeHumidityOnsetPercent)
                 / (
-                    MeterologyConstants.MoldRiskRelativeHumidityFullScalePercent
-                    - MeterologyConstants.MoldRiskRelativeHumidityOnsetPercent
+                    MeteorologyConstants.MoldRiskRelativeHumidityFullScalePercent
+                    - MeteorologyConstants.MoldRiskRelativeHumidityOnsetPercent
                 ),
             0.0,
             1.0
         );
         double condensationSignal = Math.Clamp(
-            (MeterologyConstants.MoldRiskDewPointDepressionThresholdC - dewPointDepressionC)
-                / MeterologyConstants.MoldRiskDewPointDepressionThresholdC,
+            (MeteorologyConstants.MoldRiskDewPointDepressionThresholdC - dewPointDepressionC)
+                / MeteorologyConstants.MoldRiskDewPointDepressionThresholdC,
             0.0,
             1.0
         );
@@ -1382,11 +1382,11 @@ public static class MeterologyTimeSeriesAnalyzer
         return Math.Clamp(Math.Max(humiditySignal, condensationSignal) * 100.0, 0.0, 100.0);
     }
 
-    private static double? CalculateHeatStressRiskPercent(MeterologyObservation latestObservation)
+    private static double? CalculateHeatStressRiskPercent(MeteorologyObservation latestObservation)
     {
-        double? stressTemperatureC = latestObservation.Meterology.HeatIndexC;
+        double? stressTemperatureC = latestObservation.Meteorology.HeatIndexC;
         if (
-            latestObservation.Meterology.HumidexC is double humidexC
+            latestObservation.Meteorology.HumidexC is double humidexC
             && (stressTemperatureC is null || humidexC > stressTemperatureC.Value)
         )
         {
@@ -1394,7 +1394,7 @@ public static class MeterologyTimeSeriesAnalyzer
         }
 
         if (
-            latestObservation.Meterology.ApparentTemperatureC is double apparentTemperatureC
+            latestObservation.Meteorology.ApparentTemperatureC is double apparentTemperatureC
             && (stressTemperatureC is null || apparentTemperatureC > stressTemperatureC.Value)
         )
         {
@@ -1407,29 +1407,29 @@ public static class MeterologyTimeSeriesAnalyzer
         }
 
         return Math.Clamp(
-            (stressTemperatureC.Value - MeterologyConstants.HeatStressRiskOnsetC)
-                / (MeterologyConstants.HeatStressRiskFullScaleC - MeterologyConstants.HeatStressRiskOnsetC)
-                * MeterologyConstants.PercentScale,
+            (stressTemperatureC.Value - MeteorologyConstants.HeatStressRiskOnsetC)
+                / (MeteorologyConstants.HeatStressRiskFullScaleC - MeteorologyConstants.HeatStressRiskOnsetC)
+                * MeteorologyConstants.PercentScale,
             0.0,
             100.0
         );
     }
 
-    private static double? CalculateStormShiftProbabilityPercent(MeterologyObservation[] orderedObservations)
+    private static double? CalculateStormShiftProbabilityPercent(MeteorologyObservation[] orderedObservations)
     {
-        MeterologyObservation latestObservation = orderedObservations[^1];
-        MeterologyObservation? referenceObservation = GetWindowReferenceObservation(
+        MeteorologyObservation latestObservation = orderedObservations[^1];
+        MeteorologyObservation? referenceObservation = GetWindowReferenceObservation(
             orderedObservations,
-            latestObservation.ObservedAtUtc - MeterologyConstants.LongEventWindow
+            latestObservation.ObservedAtUtc - MeteorologyConstants.LongEventWindow
         );
         if (
             referenceObservation is null
             || latestObservation.PressureHPa is not double latestPressureHPa
             || latestObservation.TemperatureC is not double latestTemperatureC
-            || latestObservation.Meterology.ActualVaporPressureHPa is not double latestActualVaporPressureHPa
+            || latestObservation.Meteorology.ActualVaporPressureHPa is not double latestActualVaporPressureHPa
             || referenceObservation.Value.PressureHPa is not double referencePressureHPa
             || referenceObservation.Value.TemperatureC is not double referenceTemperatureC
-            || referenceObservation.Value.Meterology.ActualVaporPressureHPa
+            || referenceObservation.Value.Meteorology.ActualVaporPressureHPa
                 is not double referenceActualVaporPressureHPa
         )
         {
@@ -1444,7 +1444,7 @@ public static class MeterologyTimeSeriesAnalyzer
 
         double pressureSignal = Math.Clamp(
             (referencePressureHPa - latestPressureHPa)
-                / (MeterologyConstants.RapidPressureChangeThresholdHPaPerHour * elapsedHours),
+                / (MeteorologyConstants.RapidPressureChangeThresholdHPaPerHour * elapsedHours),
             0.0,
             1.0
         );
@@ -1459,7 +1459,7 @@ public static class MeterologyTimeSeriesAnalyzer
         );
     }
 
-    private static double? CalculateFloorChangeLikelihoodPercent(MeterologyObservation[] orderedObservations)
+    private static double? CalculateFloorChangeLikelihoodPercent(MeteorologyObservation[] orderedObservations)
     {
         double minimumPressureAltitudeM = double.MaxValue;
         double maximumPressureAltitudeM = double.MinValue;
@@ -1468,13 +1468,13 @@ public static class MeterologyTimeSeriesAnalyzer
 
         for (int observationIndex = 0; observationIndex < orderedObservations.Length; observationIndex++)
         {
-            MeterologyObservation observation = orderedObservations[observationIndex];
-            if (observation.ObservedAtUtc < latestObservationTime - MeterologyConstants.ShortEventWindow)
+            MeteorologyObservation observation = orderedObservations[observationIndex];
+            if (observation.ObservedAtUtc < latestObservationTime - MeteorologyConstants.ShortEventWindow)
             {
                 continue;
             }
 
-            if (observation.Meterology.PressureAltitudeM is not double pressureAltitudeM)
+            if (observation.Meteorology.PressureAltitudeM is not double pressureAltitudeM)
             {
                 continue;
             }
@@ -1491,14 +1491,14 @@ public static class MeterologyTimeSeriesAnalyzer
 
         return Math.Clamp(
             (maximumPressureAltitudeM - minimumPressureAltitudeM)
-                / MeterologyConstants.RelativeAltitudeChangeThresholdM
+                / MeteorologyConstants.RelativeAltitudeChangeThresholdM
                 * 100.0,
             0.0,
             100.0
         );
     }
 
-    private static double? CalculateSensorFoulingRiskPercent(MeterologyObservation[] orderedObservations)
+    private static double? CalculateSensorFoulingRiskPercent(MeteorologyObservation[] orderedObservations)
     {
         TimeSeriesPoint[] gasResistancePoints = CreateTimeSeriesPoints(
             orderedObservations,
@@ -1523,8 +1523,8 @@ public static class MeterologyTimeSeriesAnalyzer
     }
 
     private static TimeSeriesPoint[] CreateTimeSeriesPoints(
-        MeterologyObservation[] orderedObservations,
-        Func<MeterologyObservation, double?> valueSelector
+        MeteorologyObservation[] orderedObservations,
+        Func<MeteorologyObservation, double?> valueSelector
     )
     {
         int pointCount = 0;
@@ -1545,7 +1545,7 @@ public static class MeterologyTimeSeriesAnalyzer
         int pointIndex = 0;
         for (int observationIndex = 0; observationIndex < orderedObservations.Length; observationIndex++)
         {
-            MeterologyObservation observation = orderedObservations[observationIndex];
+            MeteorologyObservation observation = orderedObservations[observationIndex];
             if (valueSelector(observation) is double value)
             {
                 points[pointIndex] = new TimeSeriesPoint(observation.ObservedAtUtc, value);
@@ -1557,41 +1557,41 @@ public static class MeterologyTimeSeriesAnalyzer
     }
 
     private static void DetectHumidityEvents(
-        MeterologyObservation[] orderedObservations,
-        MeterologyObservation latestObservation,
-        List<MeterologyDetectedEvent> detectedEvents
+        MeteorologyObservation[] orderedObservations,
+        MeteorologyObservation latestObservation,
+        List<MeteorologyDetectedEvent> detectedEvents
     )
     {
-        MeterologyObservation? referenceObservation = GetWindowReferenceObservation(
+        MeteorologyObservation? referenceObservation = GetWindowReferenceObservation(
             orderedObservations,
-            latestObservation.ObservedAtUtc - MeterologyConstants.ShortEventWindow
+            latestObservation.ObservedAtUtc - MeteorologyConstants.ShortEventWindow
         );
         if (
             referenceObservation is null
-            || latestObservation.Meterology.AbsoluteHumidityGM3 is not double latestAbsoluteHumidityGM3
-            || referenceObservation.Value.Meterology.AbsoluteHumidityGM3 is not double referenceAbsoluteHumidityGM3
+            || latestObservation.Meteorology.AbsoluteHumidityGM3 is not double latestAbsoluteHumidityGM3
+            || referenceObservation.Value.Meteorology.AbsoluteHumidityGM3 is not double referenceAbsoluteHumidityGM3
         )
         {
             return;
         }
 
         double absoluteHumidityDeltaGM3 = latestAbsoluteHumidityGM3 - referenceAbsoluteHumidityGM3;
-        if (absoluteHumidityDeltaGM3 >= MeterologyConstants.HumidityRiseEventThresholdGM3)
+        if (absoluteHumidityDeltaGM3 >= MeteorologyConstants.HumidityRiseEventThresholdGM3)
         {
             detectedEvents.Add(
-                new MeterologyDetectedEvent(
-                    MeterologyEventKind.RapidHumidityRise,
+                new MeteorologyDetectedEvent(
+                    MeteorologyEventKind.RapidHumidityRise,
                     latestObservation.ObservedAtUtc,
                     "Rapid humidity rise",
                     $"Absolute humidity increased by {absoluteHumidityDeltaGM3:0.00} g/m3 over the recent window."
                 )
             );
         }
-        else if (absoluteHumidityDeltaGM3 <= -MeterologyConstants.DryingEventThresholdGM3)
+        else if (absoluteHumidityDeltaGM3 <= -MeteorologyConstants.DryingEventThresholdGM3)
         {
             detectedEvents.Add(
-                new MeterologyDetectedEvent(
-                    MeterologyEventKind.RapidDrying,
+                new MeteorologyDetectedEvent(
+                    MeteorologyEventKind.RapidDrying,
                     latestObservation.ObservedAtUtc,
                     "Rapid drying",
                     $"Absolute humidity decreased by {Math.Abs(absoluteHumidityDeltaGM3):0.00} g/m3 over the recent window."
@@ -1601,14 +1601,14 @@ public static class MeterologyTimeSeriesAnalyzer
     }
 
     private static void DetectPressureEvents(
-        MeterologyObservation[] orderedObservations,
-        MeterologyObservation latestObservation,
-        List<MeterologyDetectedEvent> detectedEvents
+        MeteorologyObservation[] orderedObservations,
+        MeteorologyObservation latestObservation,
+        List<MeteorologyDetectedEvent> detectedEvents
     )
     {
-        MeterologyObservation? referenceObservation = GetWindowReferenceObservation(
+        MeteorologyObservation? referenceObservation = GetWindowReferenceObservation(
             orderedObservations,
-            latestObservation.ObservedAtUtc - MeterologyConstants.LongEventWindow
+            latestObservation.ObservedAtUtc - MeteorologyConstants.LongEventWindow
         );
         if (
             referenceObservation is null
@@ -1626,14 +1626,14 @@ public static class MeterologyTimeSeriesAnalyzer
         }
 
         double pressureTrendHPaPerHour = (latestPressureHPa - referencePressureHPa) / elapsedHours;
-        if (Math.Abs(pressureTrendHPaPerHour) < MeterologyConstants.RapidPressureChangeThresholdHPaPerHour)
+        if (Math.Abs(pressureTrendHPaPerHour) < MeteorologyConstants.RapidPressureChangeThresholdHPaPerHour)
         {
             return;
         }
 
         detectedEvents.Add(
-            new MeterologyDetectedEvent(
-                MeterologyEventKind.RapidPressureChange,
+            new MeteorologyDetectedEvent(
+                MeteorologyEventKind.RapidPressureChange,
                 latestObservation.ObservedAtUtc,
                 pressureTrendHPaPerHour < 0.0 ? "Rapid pressure drop" : "Rapid pressure rise",
                 $"Pressure changed at {pressureTrendHPaPerHour:0.00} hPa/h over the recent trend window."
@@ -1642,14 +1642,14 @@ public static class MeterologyTimeSeriesAnalyzer
     }
 
     private static void DetectGasEvents(
-        MeterologyObservation[] orderedObservations,
-        MeterologyObservation latestObservation,
-        List<MeterologyDetectedEvent> detectedEvents
+        MeteorologyObservation[] orderedObservations,
+        MeteorologyObservation latestObservation,
+        List<MeteorologyDetectedEvent> detectedEvents
     )
     {
-        MeterologyObservation? referenceObservation = GetWindowReferenceObservation(
+        MeteorologyObservation? referenceObservation = GetWindowReferenceObservation(
             orderedObservations,
-            latestObservation.ObservedAtUtc - MeterologyConstants.ShortEventWindow
+            latestObservation.ObservedAtUtc - MeteorologyConstants.ShortEventWindow
         );
         if (
             referenceObservation is null
@@ -1661,11 +1661,11 @@ public static class MeterologyTimeSeriesAnalyzer
         }
 
         double gasResistanceRatio = latestGasResistanceOhms / referenceGasResistanceOhms;
-        if (gasResistanceRatio <= MeterologyConstants.GasLoadDropRatioThreshold)
+        if (gasResistanceRatio <= MeteorologyConstants.GasLoadDropRatioThreshold)
         {
             detectedEvents.Add(
-                new MeterologyDetectedEvent(
-                    MeterologyEventKind.GasLoadSpike,
+                new MeteorologyDetectedEvent(
+                    MeteorologyEventKind.GasLoadSpike,
                     latestObservation.ObservedAtUtc,
                     "Gas load spike",
                     $"Gas resistance dropped to {gasResistanceRatio:0.00}x of the recent reference level."
@@ -1674,16 +1674,16 @@ public static class MeterologyTimeSeriesAnalyzer
         }
 
         if (
-            gasResistanceRatio >= MeterologyConstants.VentilationGasRecoveryRatioThreshold
-            && latestObservation.Meterology.AbsoluteHumidityGM3 is double latestAbsoluteHumidityGM3
-            && referenceObservation.Value.Meterology.AbsoluteHumidityGM3 is double referenceAbsoluteHumidityGM3
+            gasResistanceRatio >= MeteorologyConstants.VentilationGasRecoveryRatioThreshold
+            && latestObservation.Meteorology.AbsoluteHumidityGM3 is double latestAbsoluteHumidityGM3
+            && referenceObservation.Value.Meteorology.AbsoluteHumidityGM3 is double referenceAbsoluteHumidityGM3
             && latestAbsoluteHumidityGM3
-                <= referenceAbsoluteHumidityGM3 - MeterologyConstants.VentilationHumidityDropThresholdGM3
+                <= referenceAbsoluteHumidityGM3 - MeteorologyConstants.VentilationHumidityDropThresholdGM3
         )
         {
             detectedEvents.Add(
-                new MeterologyDetectedEvent(
-                    MeterologyEventKind.VentilationPulse,
+                new MeteorologyDetectedEvent(
+                    MeteorologyEventKind.VentilationPulse,
                     latestObservation.ObservedAtUtc,
                     "Ventilation pulse",
                     $"Gas resistance recovered while absolute humidity fell by {(referenceAbsoluteHumidityGM3 - latestAbsoluteHumidityGM3):0.00} g/m3."
@@ -1693,25 +1693,25 @@ public static class MeterologyTimeSeriesAnalyzer
     }
 
     private static void DetectRelativeAltitudeShift(
-        MeterologyObservation[] orderedObservations,
-        MeterologyObservation latestObservation,
-        List<MeterologyDetectedEvent> detectedEvents
+        MeteorologyObservation[] orderedObservations,
+        MeteorologyObservation latestObservation,
+        List<MeteorologyDetectedEvent> detectedEvents
     )
     {
-        DateTimeOffset observationWindowStart = latestObservation.ObservedAtUtc - MeterologyConstants.ShortEventWindow;
+        DateTimeOffset observationWindowStart = latestObservation.ObservedAtUtc - MeteorologyConstants.ShortEventWindow;
         double minimumPressureAltitudeM = double.MaxValue;
         double maximumPressureAltitudeM = double.MinValue;
         bool foundPressureAltitude = false;
 
         for (int observationIndex = 0; observationIndex < orderedObservations.Length; observationIndex++)
         {
-            MeterologyObservation observation = orderedObservations[observationIndex];
+            MeteorologyObservation observation = orderedObservations[observationIndex];
             if (observation.ObservedAtUtc < observationWindowStart)
             {
                 continue;
             }
 
-            if (observation.Meterology.PressureAltitudeM is not double pressureAltitudeM)
+            if (observation.Meteorology.PressureAltitudeM is not double pressureAltitudeM)
             {
                 continue;
             }
@@ -1724,15 +1724,15 @@ public static class MeterologyTimeSeriesAnalyzer
         if (
             !foundPressureAltitude
             || maximumPressureAltitudeM - minimumPressureAltitudeM
-                < MeterologyConstants.RelativeAltitudeChangeThresholdM
+                < MeteorologyConstants.RelativeAltitudeChangeThresholdM
         )
         {
             return;
         }
 
         detectedEvents.Add(
-            new MeterologyDetectedEvent(
-                MeterologyEventKind.RelativeAltitudeShift,
+            new MeteorologyDetectedEvent(
+                MeteorologyEventKind.RelativeAltitudeShift,
                 latestObservation.ObservedAtUtc,
                 "Relative altitude shift",
                 $"Pressure altitude moved across {(maximumPressureAltitudeM - minimumPressureAltitudeM):0.00} m within the recent window."
@@ -1741,23 +1741,23 @@ public static class MeterologyTimeSeriesAnalyzer
     }
 
     private static void DetectWeatherShift(
-        MeterologyObservation[] orderedObservations,
-        MeterologyObservation latestObservation,
-        List<MeterologyDetectedEvent> detectedEvents
+        MeteorologyObservation[] orderedObservations,
+        MeteorologyObservation latestObservation,
+        List<MeteorologyDetectedEvent> detectedEvents
     )
     {
-        MeterologyObservation? referenceObservation = GetWindowReferenceObservation(
+        MeteorologyObservation? referenceObservation = GetWindowReferenceObservation(
             orderedObservations,
-            latestObservation.ObservedAtUtc - MeterologyConstants.LongEventWindow
+            latestObservation.ObservedAtUtc - MeteorologyConstants.LongEventWindow
         );
         if (
             referenceObservation is null
             || latestObservation.PressureHPa is not double latestPressureHPa
             || latestObservation.TemperatureC is not double latestTemperatureC
-            || latestObservation.Meterology.ActualVaporPressureHPa is not double latestActualVaporPressureHPa
+            || latestObservation.Meteorology.ActualVaporPressureHPa is not double latestActualVaporPressureHPa
             || referenceObservation.Value.PressureHPa is not double referencePressureHPa
             || referenceObservation.Value.TemperatureC is not double referenceTemperatureC
-            || referenceObservation.Value.Meterology.ActualVaporPressureHPa
+            || referenceObservation.Value.Meteorology.ActualVaporPressureHPa
                 is not double referenceActualVaporPressureHPa
         )
         {
@@ -1775,14 +1775,14 @@ public static class MeterologyTimeSeriesAnalyzer
         double actualVaporPressureDeltaHPa = latestActualVaporPressureHPa - referenceActualVaporPressureHPa;
 
         if (
-            pressureTrendHPaPerHour <= -MeterologyConstants.RapidPressureChangeThresholdHPaPerHour
+            pressureTrendHPaPerHour <= -MeteorologyConstants.RapidPressureChangeThresholdHPaPerHour
             && temperatureDeltaC <= -0.5
             && actualVaporPressureDeltaHPa >= 0.5
         )
         {
             detectedEvents.Add(
-                new MeterologyDetectedEvent(
-                    MeterologyEventKind.WeatherShift,
+                new MeteorologyDetectedEvent(
+                    MeteorologyEventKind.WeatherShift,
                     latestObservation.ObservedAtUtc,
                     "Weather shift signal",
                     $"Pressure fell at {pressureTrendHPaPerHour:0.00} hPa/h while temperature cooled by {Math.Abs(temperatureDeltaC):0.00} C and vapor pressure rose by {actualVaporPressureDeltaHPa:0.00} hPa."
@@ -1792,9 +1792,9 @@ public static class MeterologyTimeSeriesAnalyzer
     }
 
     private static void DetectHumanPresenceSignal(
-        MeterologyObservation[] orderedObservations,
-        MeterologyObservation latestObservation,
-        List<MeterologyDetectedEvent> detectedEvents
+        MeteorologyObservation[] orderedObservations,
+        MeteorologyObservation latestObservation,
+        List<MeteorologyDetectedEvent> detectedEvents
     )
     {
         double? occupancyLikelihoodPercent = CalculateOccupancyLikelihoodPercent(orderedObservations);
@@ -1804,8 +1804,8 @@ public static class MeterologyTimeSeriesAnalyzer
         }
 
         detectedEvents.Add(
-            new MeterologyDetectedEvent(
-                MeterologyEventKind.HumanPresenceSignal,
+            new MeteorologyDetectedEvent(
+                MeteorologyEventKind.HumanPresenceSignal,
                 latestObservation.ObservedAtUtc,
                 "Human presence signal",
                 $"Combined temperature, humidity, and gas changes suggest occupancy likelihood near {occupancyLikelihoodPercent:0}%."
@@ -1814,18 +1814,18 @@ public static class MeterologyTimeSeriesAnalyzer
     }
 
     private static void DetectCookingOrCleaningSignal(
-        MeterologyObservation[] orderedObservations,
-        MeterologyObservation latestObservation,
-        List<MeterologyDetectedEvent> detectedEvents
+        MeteorologyObservation[] orderedObservations,
+        MeteorologyObservation latestObservation,
+        List<MeteorologyDetectedEvent> detectedEvents
     )
     {
-        MeterologyObservation? referenceObservation = GetWindowReferenceObservation(
+        MeteorologyObservation? referenceObservation = GetWindowReferenceObservation(
             orderedObservations,
-            latestObservation.ObservedAtUtc - MeterologyConstants.ShortEventWindow
+            latestObservation.ObservedAtUtc - MeteorologyConstants.ShortEventWindow
         );
         if (
             referenceObservation is null
-            || latestObservation.Meterology.GasLoadPercent is not double latestGasLoadPercent
+            || latestObservation.Meteorology.GasLoadPercent is not double latestGasLoadPercent
             || latestObservation.TemperatureC is not double latestTemperatureC
             || referenceObservation.Value.TemperatureC is not double referenceTemperatureC
         )
@@ -1834,16 +1834,16 @@ public static class MeterologyTimeSeriesAnalyzer
         }
 
         if (
-            latestGasLoadPercent < MeterologyConstants.CookingGasLoadThresholdPercent
-            || latestTemperatureC - referenceTemperatureC < MeterologyConstants.CookingTemperatureRiseThresholdC
+            latestGasLoadPercent < MeteorologyConstants.CookingGasLoadThresholdPercent
+            || latestTemperatureC - referenceTemperatureC < MeteorologyConstants.CookingTemperatureRiseThresholdC
         )
         {
             return;
         }
 
         detectedEvents.Add(
-            new MeterologyDetectedEvent(
-                MeterologyEventKind.CookingOrCleaningSignal,
+            new MeteorologyDetectedEvent(
+                MeteorologyEventKind.CookingOrCleaningSignal,
                 latestObservation.ObservedAtUtc,
                 "Cooking or cleaning signal",
                 $"Gas load rose to {latestGasLoadPercent:0.0}% with a temperature increase of {(latestTemperatureC - referenceTemperatureC):0.00} C."
@@ -1852,14 +1852,14 @@ public static class MeterologyTimeSeriesAnalyzer
     }
 
     private static void DetectDoorOrWindowOpening(
-        MeterologyObservation[] orderedObservations,
-        MeterologyObservation latestObservation,
-        List<MeterologyDetectedEvent> detectedEvents
+        MeteorologyObservation[] orderedObservations,
+        MeteorologyObservation latestObservation,
+        List<MeteorologyDetectedEvent> detectedEvents
     )
     {
-        MeterologyObservation? referenceObservation = GetWindowReferenceObservation(
+        MeteorologyObservation? referenceObservation = GetWindowReferenceObservation(
             orderedObservations,
-            latestObservation.ObservedAtUtc - MeterologyConstants.ShortEventWindow
+            latestObservation.ObservedAtUtc - MeteorologyConstants.ShortEventWindow
         );
         if (
             referenceObservation is null
@@ -1878,17 +1878,17 @@ public static class MeterologyTimeSeriesAnalyzer
         double humidityStepPercent = Math.Abs(latestRelativeHumidityPercent - referenceRelativeHumidityPercent);
         double pressureStepHPa = Math.Abs(latestPressureHPa - referencePressureHPa);
         if (
-            pressureStepHPa < MeterologyConstants.RapidPressureChangeThresholdHPaPerHour
-            || temperatureStepC < MeterologyConstants.DoorWindowTemperatureStepThresholdC
-            || humidityStepPercent < MeterologyConstants.DoorWindowHumidityStepThresholdPercent
+            pressureStepHPa < MeteorologyConstants.RapidPressureChangeThresholdHPaPerHour
+            || temperatureStepC < MeteorologyConstants.DoorWindowTemperatureStepThresholdC
+            || humidityStepPercent < MeteorologyConstants.DoorWindowHumidityStepThresholdPercent
         )
         {
             return;
         }
 
         detectedEvents.Add(
-            new MeterologyDetectedEvent(
-                MeterologyEventKind.DoorOrWindowOpening,
+            new MeteorologyDetectedEvent(
+                MeteorologyEventKind.DoorOrWindowOpening,
                 latestObservation.ObservedAtUtc,
                 "Door or window opening",
                 $"Pressure, temperature, and humidity stepped together ({pressureStepHPa:0.00} hPa, {temperatureStepC:0.00} C, {humidityStepPercent:0.0}%)."
@@ -1897,14 +1897,14 @@ public static class MeterologyTimeSeriesAnalyzer
     }
 
     private static void DetectHvacCycle(
-        MeterologyObservation[] orderedObservations,
-        MeterologyObservation latestObservation,
-        List<MeterologyDetectedEvent> detectedEvents
+        MeteorologyObservation[] orderedObservations,
+        MeteorologyObservation latestObservation,
+        List<MeteorologyDetectedEvent> detectedEvents
     )
     {
         HvacWindowStats stats = CalculateHvacWindowStats(
             orderedObservations,
-            latestObservation.ObservedAtUtc - MeterologyConstants.ShortEventWindow
+            latestObservation.ObservedAtUtc - MeteorologyConstants.ShortEventWindow
         );
 
         if (!stats.HasEnoughObservations || !stats.IsCycleCandidate)
@@ -1913,8 +1913,8 @@ public static class MeterologyTimeSeriesAnalyzer
         }
 
         detectedEvents.Add(
-            new MeterologyDetectedEvent(
-                MeterologyEventKind.HvacCycleSignal,
+            new MeteorologyDetectedEvent(
+                MeteorologyEventKind.HvacCycleSignal,
                 latestObservation.ObservedAtUtc,
                 "HVAC cycle signal",
                 $"Recent oscillation suggests HVAC cycling ({stats.TemperatureRangeC:0.00} C and {stats.HumidityRangePercent:0.0}% range)."
@@ -1923,7 +1923,7 @@ public static class MeterologyTimeSeriesAnalyzer
     }
 
     private static HvacWindowStats CalculateHvacWindowStats(
-        MeterologyObservation[] orderedObservations,
+        MeteorologyObservation[] orderedObservations,
         DateTimeOffset observationWindowStart
     )
     {
@@ -1948,7 +1948,7 @@ public static class MeterologyTimeSeriesAnalyzer
     }
 
     private static bool TryReadHvacWindowObservation(
-        MeterologyObservation observation,
+        MeteorologyObservation observation,
         DateTimeOffset observationWindowStart,
         out double? temperatureOrNull,
         out double? humidityOrNull
@@ -2059,27 +2059,27 @@ public static class MeterologyTimeSeriesAnalyzer
         public bool HasEnoughObservations => RecentObservationCount >= 4;
 
         public bool IsCycleCandidate =>
-            TemperatureSignChanges >= MeterologyConstants.HvacMinimumOscillationSignChanges
-            && TemperatureRangeC >= MeterologyConstants.HvacTemperatureOscillationThresholdC
-            && HumidityRangePercent >= MeterologyConstants.HvacHumidityOscillationThresholdPercent;
+            TemperatureSignChanges >= MeteorologyConstants.HvacMinimumOscillationSignChanges
+            && TemperatureRangeC >= MeteorologyConstants.HvacTemperatureOscillationThresholdC
+            && HumidityRangePercent >= MeteorologyConstants.HvacHumidityOscillationThresholdPercent;
     }
 
     private static void DetectShowerOrHumidifierSignal(
-        MeterologyObservation[] orderedObservations,
-        MeterologyObservation latestObservation,
-        List<MeterologyDetectedEvent> detectedEvents
+        MeteorologyObservation[] orderedObservations,
+        MeteorologyObservation latestObservation,
+        List<MeteorologyDetectedEvent> detectedEvents
     )
     {
-        MeterologyObservation? referenceObservation = GetWindowReferenceObservation(
+        MeteorologyObservation? referenceObservation = GetWindowReferenceObservation(
             orderedObservations,
-            latestObservation.ObservedAtUtc - MeterologyConstants.ShortEventWindow
+            latestObservation.ObservedAtUtc - MeteorologyConstants.ShortEventWindow
         );
         if (
             referenceObservation is null
-            || latestObservation.Meterology.AbsoluteHumidityGM3 is not double latestAbsoluteHumidityGM3
-            || referenceObservation.Value.Meterology.AbsoluteHumidityGM3 is not double referenceAbsoluteHumidityGM3
-            || latestObservation.Meterology.DewPointC is not double latestDewPointC
-            || referenceObservation.Value.Meterology.DewPointC is not double referenceDewPointC
+            || latestObservation.Meteorology.AbsoluteHumidityGM3 is not double latestAbsoluteHumidityGM3
+            || referenceObservation.Value.Meteorology.AbsoluteHumidityGM3 is not double referenceAbsoluteHumidityGM3
+            || latestObservation.Meteorology.DewPointC is not double latestDewPointC
+            || referenceObservation.Value.Meteorology.DewPointC is not double referenceDewPointC
         )
         {
             return;
@@ -2088,16 +2088,16 @@ public static class MeterologyTimeSeriesAnalyzer
         double absoluteHumidityRiseGM3 = latestAbsoluteHumidityGM3 - referenceAbsoluteHumidityGM3;
         double dewPointRiseC = latestDewPointC - referenceDewPointC;
         if (
-            absoluteHumidityRiseGM3 < MeterologyConstants.ShowerHumidityRiseThresholdGM3
-            || dewPointRiseC < MeterologyConstants.ShowerDewPointRiseThresholdC
+            absoluteHumidityRiseGM3 < MeteorologyConstants.ShowerHumidityRiseThresholdGM3
+            || dewPointRiseC < MeteorologyConstants.ShowerDewPointRiseThresholdC
         )
         {
             return;
         }
 
         detectedEvents.Add(
-            new MeterologyDetectedEvent(
-                MeterologyEventKind.ShowerOrHumidifierSignal,
+            new MeteorologyDetectedEvent(
+                MeteorologyEventKind.ShowerOrHumidifierSignal,
                 latestObservation.ObservedAtUtc,
                 "Shower or humidifier signal",
                 $"Absolute humidity rose by {absoluteHumidityRiseGM3:0.00} g/m3 and dew point rose by {dewPointRiseC:0.00} C."
@@ -2106,21 +2106,21 @@ public static class MeterologyTimeSeriesAnalyzer
     }
 
     private static void DetectDehumidifierOrAcSignal(
-        MeterologyObservation[] orderedObservations,
-        MeterologyObservation latestObservation,
-        List<MeterologyDetectedEvent> detectedEvents
+        MeteorologyObservation[] orderedObservations,
+        MeteorologyObservation latestObservation,
+        List<MeteorologyDetectedEvent> detectedEvents
     )
     {
-        MeterologyObservation? referenceObservation = GetWindowReferenceObservation(
+        MeteorologyObservation? referenceObservation = GetWindowReferenceObservation(
             orderedObservations,
-            latestObservation.ObservedAtUtc - MeterologyConstants.ShortEventWindow
+            latestObservation.ObservedAtUtc - MeteorologyConstants.ShortEventWindow
         );
         if (
             referenceObservation is null
-            || latestObservation.Meterology.AbsoluteHumidityGM3 is not double latestAbsoluteHumidityGM3
-            || referenceObservation.Value.Meterology.AbsoluteHumidityGM3 is not double referenceAbsoluteHumidityGM3
-            || latestObservation.Meterology.DewPointC is not double latestDewPointC
-            || referenceObservation.Value.Meterology.DewPointC is not double referenceDewPointC
+            || latestObservation.Meteorology.AbsoluteHumidityGM3 is not double latestAbsoluteHumidityGM3
+            || referenceObservation.Value.Meteorology.AbsoluteHumidityGM3 is not double referenceAbsoluteHumidityGM3
+            || latestObservation.Meteorology.DewPointC is not double latestDewPointC
+            || referenceObservation.Value.Meteorology.DewPointC is not double referenceDewPointC
         )
         {
             return;
@@ -2129,16 +2129,16 @@ public static class MeterologyTimeSeriesAnalyzer
         double absoluteHumidityDropGM3 = referenceAbsoluteHumidityGM3 - latestAbsoluteHumidityGM3;
         double dewPointDropC = referenceDewPointC - latestDewPointC;
         if (
-            absoluteHumidityDropGM3 < MeterologyConstants.DryingEventThresholdGM3
-            || dewPointDropC < MeterologyConstants.DehumidifierDewPointDropThresholdC
+            absoluteHumidityDropGM3 < MeteorologyConstants.DryingEventThresholdGM3
+            || dewPointDropC < MeteorologyConstants.DehumidifierDewPointDropThresholdC
         )
         {
             return;
         }
 
         detectedEvents.Add(
-            new MeterologyDetectedEvent(
-                MeterologyEventKind.DehumidifierOrAcSignal,
+            new MeteorologyDetectedEvent(
+                MeteorologyEventKind.DehumidifierOrAcSignal,
                 latestObservation.ObservedAtUtc,
                 "Dehumidifier or AC signal",
                 $"Absolute humidity fell by {absoluteHumidityDropGM3:0.00} g/m3 and dew point fell by {dewPointDropC:0.00} C."
@@ -2147,23 +2147,23 @@ public static class MeterologyTimeSeriesAnalyzer
     }
 
     private static void DetectRainNearbySignal(
-        MeterologyObservation[] orderedObservations,
-        MeterologyObservation latestObservation,
-        List<MeterologyDetectedEvent> detectedEvents
+        MeteorologyObservation[] orderedObservations,
+        MeteorologyObservation latestObservation,
+        List<MeteorologyDetectedEvent> detectedEvents
     )
     {
-        MeterologyObservation? referenceObservation = GetWindowReferenceObservation(
+        MeteorologyObservation? referenceObservation = GetWindowReferenceObservation(
             orderedObservations,
-            latestObservation.ObservedAtUtc - MeterologyConstants.LongEventWindow
+            latestObservation.ObservedAtUtc - MeteorologyConstants.LongEventWindow
         );
         if (
             referenceObservation is null
             || latestObservation.PressureHPa is not double latestPressureHPa
             || referenceObservation.Value.PressureHPa is not double referencePressureHPa
-            || latestObservation.Meterology.ActualVaporPressureHPa is not double latestActualVaporPressureHPa
-            || referenceObservation.Value.Meterology.ActualVaporPressureHPa
+            || latestObservation.Meteorology.ActualVaporPressureHPa is not double latestActualVaporPressureHPa
+            || referenceObservation.Value.Meteorology.ActualVaporPressureHPa
                 is not double referenceActualVaporPressureHPa
-            || latestObservation.Meterology.DewPointDepressionC is not double latestDewPointDepressionC
+            || latestObservation.Meteorology.DewPointDepressionC is not double latestDewPointDepressionC
         )
         {
             return;
@@ -2173,16 +2173,16 @@ public static class MeterologyTimeSeriesAnalyzer
         double vaporPressureRiseHPa = latestActualVaporPressureHPa - referenceActualVaporPressureHPa;
         if (
             pressureDropHPa <= 0.0
-            || vaporPressureRiseHPa < MeterologyConstants.RainNearbyHumidityRiseThresholdHPa
-            || latestDewPointDepressionC > MeterologyConstants.RainNearbyDewPointDepressionThresholdC
+            || vaporPressureRiseHPa < MeteorologyConstants.RainNearbyHumidityRiseThresholdHPa
+            || latestDewPointDepressionC > MeteorologyConstants.RainNearbyDewPointDepressionThresholdC
         )
         {
             return;
         }
 
         detectedEvents.Add(
-            new MeterologyDetectedEvent(
-                MeterologyEventKind.RainNearbySignal,
+            new MeteorologyDetectedEvent(
+                MeteorologyEventKind.RainNearbySignal,
                 latestObservation.ObservedAtUtc,
                 "Rain nearby signal",
                 $"Pressure fell by {pressureDropHPa:0.00} hPa while vapor pressure rose by {vaporPressureRiseHPa:0.00} hPa."
@@ -2191,20 +2191,20 @@ public static class MeterologyTimeSeriesAnalyzer
     }
 
     private static void DetectSensorEnclosureIssue(
-        MeterologyObservation[] orderedObservations,
-        MeterologyObservation latestObservation,
-        List<MeterologyDetectedEvent> detectedEvents
+        MeteorologyObservation[] orderedObservations,
+        MeteorologyObservation latestObservation,
+        List<MeteorologyDetectedEvent> detectedEvents
     )
     {
         double? sensorFoulingRiskPercent = CalculateSensorFoulingRiskPercent(orderedObservations);
-        if (sensorFoulingRiskPercent is not >= MeterologyConstants.SensorEnclosureIssueRiskThresholdPercent)
+        if (sensorFoulingRiskPercent is not >= MeteorologyConstants.SensorEnclosureIssueRiskThresholdPercent)
         {
             return;
         }
 
         detectedEvents.Add(
-            new MeterologyDetectedEvent(
-                MeterologyEventKind.SensorEnclosureIssue,
+            new MeteorologyDetectedEvent(
+                MeteorologyEventKind.SensorEnclosureIssue,
                 latestObservation.ObservedAtUtc,
                 "Sensor enclosure issue",
                 $"Suppressed gas variance suggests enclosure or fouling risk near {sensorFoulingRiskPercent:0.0}%."
@@ -2213,8 +2213,8 @@ public static class MeterologyTimeSeriesAnalyzer
     }
 
     private static int CountSignChanges(
-        MeterologyObservation[] observations,
-        Func<MeterologyObservation, double?> valueSelector
+        MeteorologyObservation[] observations,
+        Func<MeteorologyObservation, double?> valueSelector
     )
     {
         int signChangeCount = 0;
@@ -2246,15 +2246,15 @@ public static class MeterologyTimeSeriesAnalyzer
         return signChangeCount;
     }
 
-    private static MeterologyObservation? GetWindowReferenceObservation(
-        MeterologyObservation[] orderedObservations,
+    private static MeteorologyObservation? GetWindowReferenceObservation(
+        MeteorologyObservation[] orderedObservations,
         DateTimeOffset minimumObservationTime
     )
     {
-        MeterologyObservation? latestEligibleObservation = null;
+        MeteorologyObservation? latestEligibleObservation = null;
         for (int observationIndex = 0; observationIndex < orderedObservations.Length; observationIndex++)
         {
-            MeterologyObservation observation = orderedObservations[observationIndex];
+            MeteorologyObservation observation = orderedObservations[observationIndex];
             if (observation.ObservedAtUtc < minimumObservationTime)
             {
                 continue;

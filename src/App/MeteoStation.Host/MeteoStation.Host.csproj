@@ -36,7 +36,7 @@
     <ProjectReference Include="..\..\Core\MeteoStation.Abstractions\MeteoStation.Abstractions.csproj" />
     <ProjectReference Include="..\..\Core\MeteoStation.Observability\MeteoStation.Observability.csproj" />
     <ProjectReference Include="..\..\Config\MeteoStation.Configuration\MeteoStation.Configuration.csproj" />
-    <ProjectReference Include="..\..\Domain\MeteoStation.Meterology\MeteoStation.Meterology.csproj" />
+    <ProjectReference Include="..\..\Domain\MeteoStation.Meteorology\MeteoStation.Meteorology.csproj" />
     <ProjectReference Include="..\..\Domain\MeteoStation.Rules\MeteoStation.Rules.csproj" />
     <ProjectReference Include="..\..\Infrastructure\MeteoStation.Acquisition\MeteoStation.Acquisition.csproj" />
     <ProjectReference Include="..\..\Infrastructure\MeteoStation.Hardware.Ft232h\MeteoStation.Hardware.Ft232h.csproj" />

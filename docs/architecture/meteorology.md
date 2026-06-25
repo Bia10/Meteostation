@@ -18,7 +18,7 @@ T(t),\quad RH(t),\quad p(t),\quad R_g(t)
 
 plus time stamps, sampling interval, missing samples, measurement flags, heater settings, oversampling/filter settings, and raw/compensated values if you read registers. Bosch notes that uncompensated temperature, pressure, and humidity values must be converted with stored device compensation parameters, and the gas ADC/range values are converted into compensated gas resistance in ohms. ([Bosch Sensortec][1])
 
-Important caveat: BME680 temperature is the sensor/PCB-adjacent temperature, not magically “true room air temperature”; Bosch explicitly notes that the internal temperature depends on PCB temperature, self-heating, and ambient temperature, and is typically above ambient. ([Bosch Sensortec][1])
+Important caveat: BME680 temperature is the sensor/PCB-adjacent temperature, not a direct measurement of true room air temperature; Bosch explicitly notes that the internal temperature depends on PCB temperature, self-heating, and ambient temperature, and is typically above ambient. ([Bosch Sensortec][1])
 
 Also, “high frequency” is bounded by physics and configuration. Pressure can be sampled much faster than humidity or gas; Bosch lists possible pressure sampling around 157–182 Hz at lowest oversampling, humidity response around 8 s, and gas response ranging from sub-second continuous mode to much slower low-power modes. ([Bosch Sensortec][1])
 
@@ -464,10 +464,10 @@ So the BME680 plus high-rate logging gives you a very strong **single-point mois
 [1]: https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme680-ds001.pdf "BME680 Datasheet"
 [2]: https://www.eas.ualberta.ca/jdwilson/EAS372_13/Vomel_CIRES_satvpformulae.html "Water Vapor Pressure Formulations"
 [3]: https://www.ready.noaa.gov/READYmoistcal.php "READY Tools - Moisture Calculator"
-[4]: https://www.weather.gov/source/zhu/ZHU_Training_Page/definitions/dry_wet_bulb_definition/dry_wet_bulb.html?utm_source=chatgpt.com "Temperature - Dry Bulb/Web Bulb/Dew Point"
-[5]: https://glossary.ametsoc.org/wiki/virtual-temperature/?utm_source=chatgpt.com "virtual temperature - Glossary of Meteorology"
-[6]: https://glossary.ametsoc.org/wiki/potential-temperature/?utm_source=chatgpt.com "potential temperature - Glossary of Meteorology"
-[7]: https://www.weather.gov/epz/wxcalc_pressurealtitude?utm_source=chatgpt.com "Pressure Altitude Calculator"
-[8]: https://www.weather.gov/epz/wxcalc_densityaltitude?utm_source=chatgpt.com "Density Altitude Calculator"
+[4]: https://www.weather.gov/source/zhu/ZHU_Training_Page/definitions/dry_wet_bulb_definition/dry_wet_bulb.html "Temperature - Dry Bulb/Web Bulb/Dew Point"
+[5]: https://glossary.ametsoc.org/wiki/virtual-temperature/ "virtual temperature - Glossary of Meteorology"
+[6]: https://glossary.ametsoc.org/wiki/potential-temperature/ "potential temperature - Glossary of Meteorology"
+[7]: https://www.weather.gov/epz/wxcalc_pressurealtitude "Pressure Altitude Calculator"
+[8]: https://www.weather.gov/epz/wxcalc_densityaltitude "Density Altitude Calculator"
 [9]: https://www.wpc.ncep.noaa.gov/html/heatindex_equation.shtml "Heat Index Equation"
 [10]: https://community.bosch-sensortec.com/mems-sensors-forum-jrmujtaw/post/explanation-on-static-iaq-breath-voc-and-co2-equivalent-oe2xLhefJakKSLE "Explanation on static IAQ, breath VOC and CO2 equivalent"

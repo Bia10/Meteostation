@@ -424,7 +424,15 @@ public class ChartScaleTests
         double gasScorePercent = 85.0
     )
     {
-        var endpoint = new SensorEndpoint("station1", "lab", null, "adapter1", "adapter", 0x76, SensorKind.Bme680);
+        var endpoint = new SensorEndpoint(
+            "station1",
+            "lab",
+            null,
+            "adapter1",
+            "adapter",
+            Bme680Hardware.PrimaryI2cAddress,
+            SensorKind.Bme680
+        );
         const ReadingFieldFlags Fields =
             ReadingFieldFlags.Temperature
             | ReadingFieldFlags.Humidity

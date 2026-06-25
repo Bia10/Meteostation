@@ -1,6 +1,6 @@
-namespace MeteoStation.Meterology;
+namespace MeteoStation.Meteorology;
 
-public enum MeterologyEventKind : byte
+public enum MeteorologyEventKind : byte
 {
     RapidHumidityRise,
     RapidDrying,

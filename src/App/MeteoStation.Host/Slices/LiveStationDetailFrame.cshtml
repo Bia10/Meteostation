@@ -16,18 +16,18 @@
     var adapterDisplayName = MeteoFormatter.FormatAdapterDisplayName(station.AdapterName, station.AdapterSerial);
     var rangeOptions = StationDetailLinkBuilder.RangeOptions;
     var readingPreviewCount = Math.Min(view.Readings.Length, 6);
-    double? gasBaselineOhms = station.Meterology.GasBaselineRatio is > 0.0
-        ? station.GasResistanceOhms / station.Meterology.GasBaselineRatio.Value
+    double? gasBaselineOhms = station.Meteorology.GasBaselineRatio is > 0.0
+        ? station.GasResistanceOhms / station.Meteorology.GasBaselineRatio.Value
         : null;
-    double? weightedGasContributionPercent = station.Meterology.HumidityCompensatedGasScorePercent is double directGasScore
+    double? weightedGasContributionPercent = station.Meteorology.HumidityCompensatedGasScorePercent is double directGasScore
         ? directGasScore * 0.75
         : null;
     double? weightedHumidityContributionPercent =
-        station.Meterology.GasScorePercent is double gasScorePercent
+        station.Meteorology.GasScorePercent is double gasScorePercent
         && weightedGasContributionPercent is double gasContributionPercent
             ? Math.Clamp(gasScorePercent - gasContributionPercent, 0.0, 25.0)
             : null;
-    double? iaqFormulaValue = station.Meterology.GasScorePercent is double formulaGasScorePercent
+    double? iaqFormulaValue = station.Meteorology.GasScorePercent is double formulaGasScorePercent
         ? (100.0 - formulaGasScorePercent) * 5.0
         : null;
 }
@@ -74,7 +74,7 @@
             </article>
             <article class="vital-card vital-leaf">
                 <span>Air Quality</span>
-                <strong>@(station.Meterology.AirQualityCategory ?? "n/a")</strong>
+                <strong>@(station.Meteorology.AirQualityCategory ?? "n/a")</strong>
             </article>
         </section>
 
@@ -109,12 +109,12 @@
                                 <section class="metric-section">
                                     <h3>Comfort</h3>
                                     <dl class="station-value-grid">
-                                        <div><dt>Apparent Temperature</dt><dd>@MeteoFormatter.Format(station.Meterology.ApparentTemperatureC, "0.00") °C</dd></div>
-                                        <div><dt>Heat Index</dt><dd>@MeteoFormatter.Format(station.Meterology.HeatIndexC, "0.00") °C</dd></div>
-                                        <div><dt>Humidex</dt><dd>@MeteoFormatter.Format(station.Meterology.HumidexC, "0.00")</dd></div>
-                                        <div><dt>Dew-Point Comfort</dt><dd>@(station.Meterology.DewPointComfortClass ?? "n/a")</dd></div>
-                                        <div><dt>Indoor Zone</dt><dd>@(station.Meterology.IndoorComfortZone ?? "n/a")</dd></div>
-                                        <div><dt>Condensation Risk</dt><dd>@MeteoFormatter.Format(station.Meterology.CondensationRiskPercent, "0.0") %</dd></div>
+                                        <div><dt>Apparent Temperature</dt><dd>@MeteoFormatter.Format(station.Meteorology.ApparentTemperatureC, "0.00") °C</dd></div>
+                                        <div><dt>Heat Index</dt><dd>@MeteoFormatter.Format(station.Meteorology.HeatIndexC, "0.00") °C</dd></div>
+                                        <div><dt>Humidex</dt><dd>@MeteoFormatter.Format(station.Meteorology.HumidexC, "0.00")</dd></div>
+                                        <div><dt>Dew-Point Comfort</dt><dd>@(station.Meteorology.DewPointComfortClass ?? "n/a")</dd></div>
+                                        <div><dt>Indoor Zone</dt><dd>@(station.Meteorology.IndoorComfortZone ?? "n/a")</dd></div>
+                                        <div><dt>Condensation Risk</dt><dd>@MeteoFormatter.Format(station.Meteorology.CondensationRiskPercent, "0.0") %</dd></div>
                                     </dl>
                                 </section>
                             </div>
@@ -126,24 +126,24 @@
                                 <section class="metric-section">
                                     <h3>Moist-Air State</h3>
                                     <dl class="station-value-grid">
-                                        <div><dt>Dew Point</dt><dd>@MeteoFormatter.Format(station.Meterology.DewPointC, "0.00") °C</dd></div>
-                                        <div><dt>Frost Point</dt><dd>@MeteoFormatter.Format(station.Meterology.FrostPointC, "0.00") °C</dd></div>
-                                        <div><dt>Wet Bulb</dt><dd>@MeteoFormatter.Format(station.Meterology.WetBulbTemperatureC, "0.00") °C</dd></div>
-                                        <div><dt>Dew-Point Depression</dt><dd>@MeteoFormatter.Format(station.Meterology.DewPointDepressionC, "0.00") °C</dd></div>
-                                        <div><dt>Vapor Pressure Deficit</dt><dd>@MeteoFormatter.Format(station.Meterology.VaporPressureDeficitHPa, "0.000") hPa</dd></div>
-                                        <div><dt>Absolute Humidity</dt><dd>@MeteoFormatter.Format(station.Meterology.AbsoluteHumidityGM3, "0.000") g/m³</dd></div>
+                                        <div><dt>Dew Point</dt><dd>@MeteoFormatter.Format(station.Meteorology.DewPointC, "0.00") °C</dd></div>
+                                        <div><dt>Frost Point</dt><dd>@MeteoFormatter.Format(station.Meteorology.FrostPointC, "0.00") °C</dd></div>
+                                        <div><dt>Wet Bulb</dt><dd>@MeteoFormatter.Format(station.Meteorology.WetBulbTemperatureC, "0.00") °C</dd></div>
+                                        <div><dt>Dew-Point Depression</dt><dd>@MeteoFormatter.Format(station.Meteorology.DewPointDepressionC, "0.00") °C</dd></div>
+                                        <div><dt>Vapor Pressure Deficit</dt><dd>@MeteoFormatter.Format(station.Meteorology.VaporPressureDeficitHPa, "0.000") hPa</dd></div>
+                                        <div><dt>Absolute Humidity</dt><dd>@MeteoFormatter.Format(station.Meteorology.AbsoluteHumidityGM3, "0.000") g/m³</dd></div>
                                     </dl>
                                 </section>
 
                                 <section class="metric-section">
                                     <h3>Vapor Model</h3>
                                     <dl class="station-value-grid">
-                                        <div><dt>Saturation Vapor Pressure</dt><dd>@MeteoFormatter.Format(station.Meterology.SaturationVaporPressureHPa, "0.000") hPa</dd></div>
-                                        <div><dt>Actual Vapor Pressure</dt><dd>@MeteoFormatter.Format(station.Meterology.ActualVaporPressureHPa, "0.000") hPa</dd></div>
-                                        <div><dt>Ice Saturation Pressure</dt><dd>@MeteoFormatter.Format(station.Meterology.SaturationVaporPressureOverIceHPa, "0.000") hPa</dd></div>
-                                        <div><dt>Mixing Ratio</dt><dd>@MeteoFormatter.Format(station.Meterology.MixingRatioGKg, "0.000") g/kg</dd></div>
-                                        <div><dt>Specific Humidity</dt><dd>@MeteoFormatter.Format(station.Meterology.SpecificHumidityGKg, "0.000") g/kg</dd></div>
-                                        <div><dt>Saturation Mixing Ratio</dt><dd>@MeteoFormatter.Format(station.Meterology.SaturationMixingRatioGKg, "0.000") g/kg</dd></div>
+                                        <div><dt>Saturation Vapor Pressure</dt><dd>@MeteoFormatter.Format(station.Meteorology.SaturationVaporPressureHPa, "0.000") hPa</dd></div>
+                                        <div><dt>Actual Vapor Pressure</dt><dd>@MeteoFormatter.Format(station.Meteorology.ActualVaporPressureHPa, "0.000") hPa</dd></div>
+                                        <div><dt>Ice Saturation Pressure</dt><dd>@MeteoFormatter.Format(station.Meteorology.SaturationVaporPressureOverIceHPa, "0.000") hPa</dd></div>
+                                        <div><dt>Mixing Ratio</dt><dd>@MeteoFormatter.Format(station.Meteorology.MixingRatioGKg, "0.000") g/kg</dd></div>
+                                        <div><dt>Specific Humidity</dt><dd>@MeteoFormatter.Format(station.Meteorology.SpecificHumidityGKg, "0.000") g/kg</dd></div>
+                                        <div><dt>Saturation Mixing Ratio</dt><dd>@MeteoFormatter.Format(station.Meteorology.SaturationMixingRatioGKg, "0.000") g/kg</dd></div>
                                     </dl>
                                 </section>
                             </div>
@@ -159,17 +159,17 @@
                                         <div><dt>Pressure Tendency</dt><dd>@(view.ContextMetrics.PressureTendencyClass ?? "n/a")</dd></div>
                                         <div><dt>Pressure Anomaly</dt><dd>@MeteoFormatter.Format(view.ContextMetrics.PressureAnomalyHPa, "0.000") hPa</dd></div>
                                         <div><dt>Weather Nowcast</dt><dd>@(view.ContextMetrics.WeatherNowcast ?? "n/a")</dd></div>
-                                        <div><dt>Pressure Altitude</dt><dd>@MeteoFormatter.Format(station.Meterology.PressureAltitudeM, "0.00") m</dd></div>
-                                        <div><dt>Density Altitude</dt><dd>@MeteoFormatter.Format(station.Meterology.DensityAltitudeM, "0.00") m</dd></div>
+                                        <div><dt>Pressure Altitude</dt><dd>@MeteoFormatter.Format(station.Meteorology.PressureAltitudeM, "0.00") m</dd></div>
+                                        <div><dt>Density Altitude</dt><dd>@MeteoFormatter.Format(station.Meteorology.DensityAltitudeM, "0.00") m</dd></div>
                                     </dl>
                                 </section>
 
                                 <section class="metric-section">
                                     <h3>Thermodynamics</h3>
                                     <dl class="station-value-grid">
-                                        <div><dt>Virtual Temperature</dt><dd>@MeteoFormatter.Format(station.Meterology.VirtualTemperatureC, "0.00") °C</dd></div>
-                                        <div><dt>Potential Temperature</dt><dd>@MeteoFormatter.Format(station.Meterology.PotentialTemperatureK, "0.00") K</dd></div>
-                                        <div><dt>Equivalent Potential Temperature</dt><dd>@MeteoFormatter.Format(station.Meterology.EquivalentPotentialTemperatureK, "0.00") K</dd></div>
+                                        <div><dt>Virtual Temperature</dt><dd>@MeteoFormatter.Format(station.Meteorology.VirtualTemperatureC, "0.00") °C</dd></div>
+                                        <div><dt>Potential Temperature</dt><dd>@MeteoFormatter.Format(station.Meteorology.PotentialTemperatureK, "0.00") K</dd></div>
+                                        <div><dt>Equivalent Potential Temperature</dt><dd>@MeteoFormatter.Format(station.Meteorology.EquivalentPotentialTemperatureK, "0.00") K</dd></div>
                                         <div><dt>Moist Static Energy</dt><dd>@MeteoFormatter.Format(view.ContextMetrics.MoistStaticEnergyKJKg, "0.000") kJ/kg</dd></div>
                                         <div><dt>Relative Vertical Displacement</dt><dd>@MeteoFormatter.Format(view.ContextMetrics.RelativeVerticalDisplacementM, "0.000") m</dd></div>
                                         <div><dt>Vertical Speed Proxy</dt><dd>@MeteoFormatter.Format(view.ContextMetrics.VerticalSpeedMps, "0.000000") m/s</dd></div>
@@ -179,12 +179,12 @@
                                 <section class="metric-section">
                                     <h3>Transport</h3>
                                     <dl class="station-value-grid">
-                                        <div><dt>Speed of Sound</dt><dd>@MeteoFormatter.Format(station.Meterology.SpeedOfSoundMps, "0.000") m/s</dd></div>
-                                        <div><dt>Dynamic Viscosity</dt><dd>@MeteoFormatter.Format(station.Meterology.DynamicViscosityPaS, "0.0000000E+0") Pa·s</dd></div>
-                                        <div><dt>Kinematic Viscosity</dt><dd>@MeteoFormatter.Format(station.Meterology.KinematicViscosityM2S, "0.0000000E+0") m²/s</dd></div>
-                                        <div><dt>Thermal Conductivity</dt><dd>@MeteoFormatter.Format(station.Meterology.ThermalConductivityWPerMK, "0.000000") W/m/K</dd></div>
-                                        <div><dt>Radio Refractivity</dt><dd>@MeteoFormatter.Format(station.Meterology.RadioRefractivityN, "0.000") N</dd></div>
-                                        <div><dt>Boiling Point</dt><dd>@MeteoFormatter.Format(station.Meterology.BoilingPointC, "0.00") °C</dd></div>
+                                        <div><dt>Speed of Sound</dt><dd>@MeteoFormatter.Format(station.Meteorology.SpeedOfSoundMps, "0.000") m/s</dd></div>
+                                        <div><dt>Dynamic Viscosity</dt><dd>@MeteoFormatter.Format(station.Meteorology.DynamicViscosityPaS, "0.0000000E+0") Pa·s</dd></div>
+                                        <div><dt>Kinematic Viscosity</dt><dd>@MeteoFormatter.Format(station.Meteorology.KinematicViscosityM2S, "0.0000000E+0") m²/s</dd></div>
+                                        <div><dt>Thermal Conductivity</dt><dd>@MeteoFormatter.Format(station.Meteorology.ThermalConductivityWPerMK, "0.000000") W/m/K</dd></div>
+                                        <div><dt>Radio Refractivity</dt><dd>@MeteoFormatter.Format(station.Meteorology.RadioRefractivityN, "0.000") N</dd></div>
+                                        <div><dt>Boiling Point</dt><dd>@MeteoFormatter.Format(station.Meteorology.BoilingPointC, "0.00") °C</dd></div>
                                     </dl>
                                 </section>
                             </div>
@@ -200,7 +200,7 @@
                                 <dl class="station-value-grid">
                                     <div><dt>Formula</dt><dd>IAQ = (100 - gas score) x 5</dd></div>
                                     <div><dt>Current IAQ</dt><dd>@MeteoFormatter.Format(iaqFormulaValue, "0.0") index</dd></div>
-                                    <div><dt>Category</dt><dd>@(station.Meterology.AirQualityCategory ?? "n/a")</dd></div>
+                                    <div><dt>Category</dt><dd>@(station.Meteorology.AirQualityCategory ?? "n/a")</dd></div>
                                     <div><dt>Gas Weight</dt><dd>75%</dd></div>
                                     <div><dt>Humidity Weight</dt><dd>25%</dd></div>
                                     <div><dt>Baseline</dt><dd>@MeteoFormatter.Format(gasBaselineOhms, "0") Ω</dd></div>
@@ -216,12 +216,12 @@
                                 <section class="metric-section">
                                     <h3>Gas Signal</h3>
                                     <dl class="station-value-grid">
-                                        <div><dt>Gas Score</dt><dd>@MeteoFormatter.Format(station.Meterology.GasScorePercent, "0.0") %</dd></div>
-                                        <div><dt>Estimated IAQ</dt><dd>@MeteoFormatter.Format(station.Meterology.EstimatedIaqIndex, "0.0") index</dd></div>
-                                        <div><dt>Estimated eCO2</dt><dd>@MeteoFormatter.Format(station.Meterology.EstimatedEco2Ppm, "0.0") ppm</dd></div>
-                                        <div><dt>Estimated bVOC</dt><dd>@MeteoFormatter.Format(station.Meterology.EstimatedBvocPpm, "0.000") ppm</dd></div>
-                                        <div><dt>Gas Load</dt><dd>@MeteoFormatter.Format(station.Meterology.GasLoadPercent, "0.0") %</dd></div>
-                                        <div><dt>Gas Conductance</dt><dd>@MeteoFormatter.Format(station.Meterology.GasConductanceMicroSiemens, "0.000") µS</dd></div>
+                                        <div><dt>Gas Score</dt><dd>@MeteoFormatter.Format(station.Meteorology.GasScorePercent, "0.0") %</dd></div>
+                                        <div><dt>Estimated IAQ</dt><dd>@MeteoFormatter.Format(station.Meteorology.EstimatedIaqIndex, "0.0") index</dd></div>
+                                        <div><dt>Estimated eCO2</dt><dd>@MeteoFormatter.Format(station.Meteorology.EstimatedEco2Ppm, "0.0") ppm</dd></div>
+                                        <div><dt>Estimated bVOC</dt><dd>@MeteoFormatter.Format(station.Meteorology.EstimatedBvocPpm, "0.000") ppm</dd></div>
+                                        <div><dt>Gas Load</dt><dd>@MeteoFormatter.Format(station.Meteorology.GasLoadPercent, "0.0") %</dd></div>
+                                        <div><dt>Gas Conductance</dt><dd>@MeteoFormatter.Format(station.Meteorology.GasConductanceMicroSiemens, "0.000") µS</dd></div>
                                     </dl>
                                 </section>
 

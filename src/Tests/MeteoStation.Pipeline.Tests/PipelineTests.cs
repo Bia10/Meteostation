@@ -6,7 +6,7 @@ using MeteoStation.Abstractions.Hardware;
 using MeteoStation.Abstractions.Rules;
 using MeteoStation.Abstractions.Storage;
 using MeteoStation.Abstractions.Telemetry;
-using MeteoStation.Meterology;
+using MeteoStation.Meteorology;
 using MeteoStation.Pipeline;
 using MeteoStation.Storage.Jsonl;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -157,7 +157,15 @@ public class PipelineTests
             NullLogger<TelemetryPipeline>.Instance
         );
 
-        var endpoint = new SensorEndpoint("station1", "loc", null, "123", "name", 0x76, SensorKind.Bme680);
+        var endpoint = new SensorEndpoint(
+            "station1",
+            "loc",
+            null,
+            "123",
+            "name",
+            Bme680Hardware.PrimaryI2cAddress,
+            SensorKind.Bme680
+        );
         var raw = new RawBme680Reading(
             DateTimeOffset.UtcNow,
             25.0,
@@ -185,7 +193,7 @@ public class PipelineTests
         await Assert.That(Math.Abs(processed.AbsoluteHumidityGM3 - 10.334771992616442)).IsLessThan(0.000001);
         await Assert.That(Math.Abs(processed.GasScorePercent - 47.916666666666664)).IsLessThan(0.000001);
         await Assert
-            .That(Math.Abs(processed.CalculateMeterology().VirtualPotentialTemperatureK!.Value - 298.61645618289117))
+            .That(Math.Abs(processed.CalculateMeteorology().VirtualPotentialTemperatureK!.Value - 298.61645618289117))
             .IsLessThan(0.000001);
         await Assert.That(processed.Quality).IsEqualTo(ReadingQuality.Good);
         var published = await ReadPublishedReadingAsync(readingEvents, cancellationToken);
@@ -217,7 +225,15 @@ public class PipelineTests
             new SensorAnomalyGate()
         );
 
-        var endpoint = new SensorEndpoint("station1", "loc", null, "123", "name", 0x76, SensorKind.Bme680);
+        var endpoint = new SensorEndpoint(
+            "station1",
+            "loc",
+            null,
+            "123",
+            "name",
+            Bme680Hardware.PrimaryI2cAddress,
+            SensorKind.Bme680
+        );
         DateTimeOffset observedAt = new(2026, 6, 23, 7, 47, 55, TimeSpan.Zero);
         double[] baselineTemperatures = [28.62, 28.63, 28.62, 28.62, 28.63];
         for (int i = 0; i < baselineTemperatures.Length; i++)
@@ -271,7 +287,15 @@ public class PipelineTests
             new SensorAnomalyGate()
         );
 
-        var endpoint = new SensorEndpoint("station1", "loc", null, "123", "name", 0x76, SensorKind.Bme680);
+        var endpoint = new SensorEndpoint(
+            "station1",
+            "loc",
+            null,
+            "123",
+            "name",
+            Bme680Hardware.PrimaryI2cAddress,
+            SensorKind.Bme680
+        );
         DateTimeOffset observedAt = new(2026, 6, 23, 7, 47, 55, TimeSpan.Zero);
         for (int i = 0; i < 5; i++)
         {
@@ -362,7 +386,15 @@ public class PipelineTests
             NullLogger<TelemetryPipeline>.Instance
         );
 
-        var endpoint = new SensorEndpoint("station1", "loc", null, "123", "name", 0x76, SensorKind.Bme680);
+        var endpoint = new SensorEndpoint(
+            "station1",
+            "loc",
+            null,
+            "123",
+            "name",
+            Bme680Hardware.PrimaryI2cAddress,
+            SensorKind.Bme680
+        );
         var raw = new RawBme680Reading(
             DateTimeOffset.UtcNow,
             25.0,
@@ -408,7 +440,15 @@ public class PipelineTests
             NullLogger<TelemetryPipeline>.Instance
         );
 
-        var endpoint = new SensorEndpoint("station1", "loc", null, "123", "name", 0x76, SensorKind.Bme680);
+        var endpoint = new SensorEndpoint(
+            "station1",
+            "loc",
+            null,
+            "123",
+            "name",
+            Bme680Hardware.PrimaryI2cAddress,
+            SensorKind.Bme680
+        );
         var raw = new RawBme680Reading(
             DateTimeOffset.UtcNow,
             25.0,
@@ -455,7 +495,15 @@ public class PipelineTests
             NullLogger<TelemetryPipeline>.Instance
         );
 
-        var endpoint = new SensorEndpoint("station1", "loc", null, "123", "name", 0x76, SensorKind.Bme680);
+        var endpoint = new SensorEndpoint(
+            "station1",
+            "loc",
+            null,
+            "123",
+            "name",
+            Bme680Hardware.PrimaryI2cAddress,
+            SensorKind.Bme680
+        );
 
         // Act
         await pipeline.ProcessAsync(endpoint, CreateRawReading(25.0), 1, false, cancellationToken);
@@ -502,7 +550,15 @@ public class PipelineTests
             NullLogger<TelemetryPipeline>.Instance
         );
 
-        var endpoint = new SensorEndpoint("station1", "loc", null, "123", "name", 0x76, SensorKind.Bme680);
+        var endpoint = new SensorEndpoint(
+            "station1",
+            "loc",
+            null,
+            "123",
+            "name",
+            Bme680Hardware.PrimaryI2cAddress,
+            SensorKind.Bme680
+        );
 
         // Act
         await pipeline.ProcessAsync(endpoint, CreateRawReading(25.0), 1, false, cancellationToken);
@@ -536,7 +592,15 @@ public class PipelineTests
             NullLogger<TelemetryPipeline>.Instance
         );
 
-        var endpoint = new SensorEndpoint("station1", "loc", null, "123", "name", 0x76, SensorKind.Bme680);
+        var endpoint = new SensorEndpoint(
+            "station1",
+            "loc",
+            null,
+            "123",
+            "name",
+            Bme680Hardware.PrimaryI2cAddress,
+            SensorKind.Bme680
+        );
         var raw = new RawBme680Reading(
             DateTimeOffset.UtcNow,
             25.0,
@@ -581,7 +645,15 @@ public class PipelineTests
             NullLogger<TelemetryPipeline>.Instance
         );
 
-        var endpoint = new SensorEndpoint("station1", "loc", null, "123", "name", 0x76, SensorKind.Bme680);
+        var endpoint = new SensorEndpoint(
+            "station1",
+            "loc",
+            null,
+            "123",
+            "name",
+            Bme680Hardware.PrimaryI2cAddress,
+            SensorKind.Bme680
+        );
 
         // Act
         await pipeline.ProcessAsync(endpoint, CreateRawReading(25.0), 1, false, cancellationToken);
@@ -617,7 +689,15 @@ public class PipelineTests
 
     private static ProcessedWeatherReading CreateProcessedReading(string stationId) =>
         new(
-            new SensorEndpoint(stationId, "loc", null, "123", "name", 0x76, SensorKind.Bme680),
+            new SensorEndpoint(
+                stationId,
+                "loc",
+                null,
+                "123",
+                "name",
+                Bme680Hardware.PrimaryI2cAddress,
+                SensorKind.Bme680
+            ),
             DateTimeOffset.UtcNow,
             1,
             25.0,

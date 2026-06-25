@@ -1,7 +1,7 @@
-﻿using MeteoStation.Abstractions.Storage;
+using MeteoStation.Abstractions.Storage;
 using MeteoStation.Abstractions.Telemetry;
 using MeteoStation.Host.UiModels;
-using MeteoStation.Meterology;
+using MeteoStation.Meteorology;
 
 namespace MeteoStation.Host.Queries;
 
@@ -267,12 +267,12 @@ public static class StationDetailQuery
         in ProcessedWeatherReading oldestReading
     )
     {
-        MeterologyState latestMeterology = latestReading.CalculateMeterology();
+        MeteorologyState latestMeteorology = latestReading.CalculateMeteorology();
         double? seaLevelPressureHPa =
             latestReading.Endpoint.ElevationM is not double elevationM
-            || latestMeterology.VirtualTemperatureC is not double virtualTemperatureC
+            || latestMeteorology.VirtualTemperatureC is not double virtualTemperatureC
                 ? null
-                : MeterologyCalculator.CalculateSeaLevelPressureHPa(
+                : MeteorologyCalculator.CalculateSeaLevelPressureHPa(
                     latestReading.PressureHPa,
                     elevationM,
                     virtualTemperatureC
@@ -280,9 +280,9 @@ public static class StationDetailQuery
         double? verticalSpeedMps =
             latestReading.PressureTrendHPa1h is not double pressureTrendHPa1h
             || !latestReading.HasPressure
-            || latestMeterology.VirtualTemperatureC is not double verticalTemperatureC
+            || latestMeteorology.VirtualTemperatureC is not double verticalTemperatureC
                 ? null
-                : MeterologyCalculator.CalculateVerticalSpeedMps(
+                : MeteorologyCalculator.CalculateVerticalSpeedMps(
                     pressureTrendHPa1h,
                     latestReading.PressureHPa,
                     verticalTemperatureC
@@ -290,23 +290,23 @@ public static class StationDetailQuery
         double? moistStaticEnergyKJKg =
             latestReading.Endpoint.ElevationM is not double moistStaticEnergyElevationM
             || !latestReading.HasTemperature
-            || latestMeterology.SpecificHumidityGKg is not double specificHumidityGKg
+            || latestMeteorology.SpecificHumidityGKg is not double specificHumidityGKg
                 ? null
-                : MeterologyCalculator.CalculateMoistStaticEnergyKJKg(
+                : MeteorologyCalculator.CalculateMoistStaticEnergyKJKg(
                     latestReading.TemperatureC,
                     specificHumidityGKg,
                     moistStaticEnergyElevationM
                 );
         string? pressureTendencyClass = latestReading.PressureTrendHPa1h is not double tendencyPressureTrendHPa1h
             ? null
-            : MeterologyCalculator.ClassifyPressureTendency(tendencyPressureTrendHPa1h);
+            : MeteorologyCalculator.ClassifyPressureTendency(tendencyPressureTrendHPa1h);
         double? pressureAnomalyHPa = latestReading.HasPressure
-            ? MeterologyCalculator.CalculatePressureAnomalyHPa(latestReading.PressureHPa, baselinePressureHPa)
+            ? MeteorologyCalculator.CalculatePressureAnomalyHPa(latestReading.PressureHPa, baselinePressureHPa)
             : null;
         string? weatherNowcast =
             latestReading.PressureTrendHPa1h is not double nowcastPressureTrendHPa1h || pressureAnomalyHPa is null
                 ? null
-                : MeterologyCalculator.ClassifyShortRangeWeatherNowcast(
+                : MeteorologyCalculator.ClassifyShortRangeWeatherNowcast(
                     nowcastPressureTrendHPa1h,
                     pressureAnomalyHPa.Value,
                     latestReading.HasHumidity ? latestReading.HumidityPercent : null
@@ -315,8 +315,8 @@ public static class StationDetailQuery
         double? relativeVerticalDisplacementM =
             oldestReading.HasPressure
             && latestReading.HasPressure
-            && latestMeterology.VirtualTemperatureC is double meanVirtualTemperatureC
-                ? MeterologyCalculator.CalculateRelativeVerticalDisplacementM(
+            && latestMeteorology.VirtualTemperatureC is double meanVirtualTemperatureC
+                ? MeteorologyCalculator.CalculateRelativeVerticalDisplacementM(
                     oldestReading.PressureHPa,
                     latestReading.PressureHPa,
                     meanVirtualTemperatureC

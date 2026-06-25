@@ -1,10 +1,10 @@
-namespace MeteoStation.Meterology;
+namespace MeteoStation.Meteorology;
 
-public readonly record struct MeterologyObservation(
+public readonly record struct MeteorologyObservation(
     DateTimeOffset ObservedAtUtc,
     double? TemperatureC,
     double? RelativeHumidityPercent,
     double? PressureHPa,
     double? GasResistanceOhms,
-    MeterologyState Meterology
+    MeteorologyState Meteorology
 );

@@ -1,7 +1,7 @@
-﻿using System.Buffers;
+using System.Buffers;
 using MeteoStation.Abstractions.Telemetry;
 using MeteoStation.Host.UiModels;
-using MeteoStation.Meterology;
+using MeteoStation.Meteorology;
 
 namespace MeteoStation.Host.Queries;
 
@@ -9,41 +9,42 @@ internal static class StationDetailAnalytics
 {
     internal static StationMetricSummaryView[] BuildMetricSummaries(ProcessedWeatherReading[] readings)
     {
-        const int temperatureMetric = 0;
-        const int humidityMetric = 1;
-        const int pressureMetric = 2;
-        const int gasResistanceMetric = 3;
-        const int dewPointMetric = 4;
-        const int absoluteHumidityMetric = 5;
-        const int vaporPressureDeficitMetric = 6;
-        const int pressureAltitudeMetric = 7;
-        const int equivalentPotentialTemperatureMetric = 8;
-        const int apparentTemperatureMetric = 9;
-        const int cloudBaseMetric = 10;
-        const int condensationRiskMetric = 11;
-        const int speedOfSoundMetric = 12;
-        const int seaLevelPressureMetric = 13;
-        const int moistStaticEnergyMetric = 14;
-        const int radioRefractivityMetric = 15;
-        const int estimatedIaqMetric = 16;
-        const int humidityCompensatedGasScoreMetric = 17;
-        const int gasLoadMetric = 18;
-        const int estimatedEco2Metric = 19;
-        const int estimatedBvocMetric = 20;
+        int temperatureMetric = Slot(SummaryMetric.Temperature);
+        int humidityMetric = Slot(SummaryMetric.Humidity);
+        int pressureMetric = Slot(SummaryMetric.Pressure);
+        int gasResistanceMetric = Slot(SummaryMetric.GasResistance);
+        int dewPointMetric = Slot(SummaryMetric.DewPoint);
+        int absoluteHumidityMetric = Slot(SummaryMetric.AbsoluteHumidity);
+        int vaporPressureDeficitMetric = Slot(SummaryMetric.VaporPressureDeficit);
+        int pressureAltitudeMetric = Slot(SummaryMetric.PressureAltitude);
+        int equivalentPotentialTemperatureMetric = Slot(SummaryMetric.EquivalentPotentialTemperature);
+        int apparentTemperatureMetric = Slot(SummaryMetric.ApparentTemperature);
+        int cloudBaseMetric = Slot(SummaryMetric.CloudBase);
+        int condensationRiskMetric = Slot(SummaryMetric.CondensationRisk);
+        int speedOfSoundMetric = Slot(SummaryMetric.SpeedOfSound);
+        int seaLevelPressureMetric = Slot(SummaryMetric.SeaLevelPressure);
+        int moistStaticEnergyMetric = Slot(SummaryMetric.MoistStaticEnergy);
+        int radioRefractivityMetric = Slot(SummaryMetric.RadioRefractivity);
+        int estimatedIaqMetric = Slot(SummaryMetric.EstimatedIaq);
+        int humidityCompensatedGasScoreMetric = Slot(SummaryMetric.HumidityCompensatedGasScore);
+        int gasLoadMetric = Slot(SummaryMetric.GasLoad);
+        int estimatedEco2Metric = Slot(SummaryMetric.EstimatedEco2);
+        int estimatedBvocMetric = Slot(SummaryMetric.EstimatedBvoc);
+        int metricCount = Slot(SummaryMetric.Count);
 
-        using var pointLease = new TimeSeriesPointBufferLease(21, readings.Length);
-        Span<int> counts = stackalloc int[21];
+        using var pointLease = new TimeSeriesPointBufferLease(metricCount, readings.Length);
+        Span<int> counts = stackalloc int[metricCount];
 
         for (int rowIndex = 0; rowIndex < readings.Length; rowIndex++)
         {
             ref readonly ProcessedWeatherReading reading = ref readings[rowIndex];
             DateTimeOffset observedAtUtc = reading.ObservedAtUtc;
-            MeterologyState meterology = reading.CalculateMeterology();
+            MeteorologyState meteorology = reading.CalculateMeteorology();
             double? seaLevelPressureHPa =
                 reading.Endpoint.ElevationM is not double elevationM
-                || meterology.VirtualTemperatureC is not double virtualTemperatureC
+                || meteorology.VirtualTemperatureC is not double virtualTemperatureC
                     ? null
-                    : MeterologyCalculator.CalculateSeaLevelPressureHPa(
+                    : MeteorologyCalculator.CalculateSeaLevelPressureHPa(
                         reading.PressureHPa,
                         elevationM,
                         virtualTemperatureC
@@ -51,9 +52,9 @@ internal static class StationDetailAnalytics
             double? moistStaticEnergyKJKg =
                 reading.Endpoint.ElevationM is not double moistStaticEnergyElevationM
                 || !reading.HasTemperature
-                || meterology.SpecificHumidityGKg is not double specificHumidityGKg
+                || meteorology.SpecificHumidityGKg is not double specificHumidityGKg
                     ? null
-                    : MeterologyCalculator.CalculateMoistStaticEnergyKJKg(
+                    : MeteorologyCalculator.CalculateMoistStaticEnergyKJKg(
                         reading.TemperatureC,
                         specificHumidityGKg,
                         moistStaticEnergyElevationM
@@ -87,55 +88,55 @@ internal static class StationDetailAnalytics
                 pointLease.GetBuffer(dewPointMetric),
                 ref counts[dewPointMetric],
                 observedAtUtc,
-                meterology.DewPointC
+                meteorology.DewPointC
             );
             AddPoint(
                 pointLease.GetBuffer(absoluteHumidityMetric),
                 ref counts[absoluteHumidityMetric],
                 observedAtUtc,
-                meterology.AbsoluteHumidityGM3
+                meteorology.AbsoluteHumidityGM3
             );
             AddPoint(
                 pointLease.GetBuffer(vaporPressureDeficitMetric),
                 ref counts[vaporPressureDeficitMetric],
                 observedAtUtc,
-                meterology.VaporPressureDeficitHPa
+                meteorology.VaporPressureDeficitHPa
             );
             AddPoint(
                 pointLease.GetBuffer(pressureAltitudeMetric),
                 ref counts[pressureAltitudeMetric],
                 observedAtUtc,
-                meterology.PressureAltitudeM
+                meteorology.PressureAltitudeM
             );
             AddPoint(
                 pointLease.GetBuffer(equivalentPotentialTemperatureMetric),
                 ref counts[equivalentPotentialTemperatureMetric],
                 observedAtUtc,
-                meterology.EquivalentPotentialTemperatureK
+                meteorology.EquivalentPotentialTemperatureK
             );
             AddPoint(
                 pointLease.GetBuffer(apparentTemperatureMetric),
                 ref counts[apparentTemperatureMetric],
                 observedAtUtc,
-                meterology.ApparentTemperatureC
+                meteorology.ApparentTemperatureC
             );
             AddPoint(
                 pointLease.GetBuffer(cloudBaseMetric),
                 ref counts[cloudBaseMetric],
                 observedAtUtc,
-                meterology.CloudBaseEstimateM
+                meteorology.CloudBaseEstimateM
             );
             AddPoint(
                 pointLease.GetBuffer(condensationRiskMetric),
                 ref counts[condensationRiskMetric],
                 observedAtUtc,
-                meterology.CondensationRiskPercent
+                meteorology.CondensationRiskPercent
             );
             AddPoint(
                 pointLease.GetBuffer(speedOfSoundMetric),
                 ref counts[speedOfSoundMetric],
                 observedAtUtc,
-                meterology.SpeedOfSoundMps
+                meteorology.SpeedOfSoundMps
             );
             AddPoint(
                 pointLease.GetBuffer(seaLevelPressureMetric),
@@ -153,37 +154,37 @@ internal static class StationDetailAnalytics
                 pointLease.GetBuffer(radioRefractivityMetric),
                 ref counts[radioRefractivityMetric],
                 observedAtUtc,
-                meterology.RadioRefractivityN
+                meteorology.RadioRefractivityN
             );
             AddPoint(
                 pointLease.GetBuffer(estimatedIaqMetric),
                 ref counts[estimatedIaqMetric],
                 observedAtUtc,
-                meterology.EstimatedIaqIndex
+                meteorology.EstimatedIaqIndex
             );
             AddPoint(
                 pointLease.GetBuffer(humidityCompensatedGasScoreMetric),
                 ref counts[humidityCompensatedGasScoreMetric],
                 observedAtUtc,
-                meterology.HumidityCompensatedGasScorePercent
+                meteorology.HumidityCompensatedGasScorePercent
             );
             AddPoint(
                 pointLease.GetBuffer(gasLoadMetric),
                 ref counts[gasLoadMetric],
                 observedAtUtc,
-                meterology.GasLoadPercent
+                meteorology.GasLoadPercent
             );
             AddPoint(
                 pointLease.GetBuffer(estimatedEco2Metric),
                 ref counts[estimatedEco2Metric],
                 observedAtUtc,
-                meterology.EstimatedEco2Ppm
+                meteorology.EstimatedEco2Ppm
             );
             AddPoint(
                 pointLease.GetBuffer(estimatedBvocMetric),
                 ref counts[estimatedBvocMetric],
                 observedAtUtc,
-                meterology.EstimatedBvocPpm
+                meteorology.EstimatedBvocPpm
             );
         }
 
@@ -287,25 +288,26 @@ internal static class StationDetailAnalytics
     }
 
     internal static StationAirQualityAssessmentView BuildAirQualityAssessment(ProcessedWeatherReading[] readings) =>
-        new(MeterologyTimeSeriesAnalyzer.AssessAirQuality(CreateObservations(readings)));
+        new(MeteorologyTimeSeriesAnalyzer.AssessAirQuality(CreateObservations(readings)));
 
     internal static StationSignalAnalysisView[] BuildSignalAnalyses(ProcessedWeatherReading[] readings)
     {
-        const int temperatureSignal = 0;
-        const int humiditySignal = 1;
-        const int pressureSignal = 2;
-        const int gasResistanceSignal = 3;
-        const int estimatedIaqSignal = 4;
-        const int gasLoadSignal = 5;
+        int temperatureSignal = Slot(SignalMetric.Temperature);
+        int humiditySignal = Slot(SignalMetric.Humidity);
+        int pressureSignal = Slot(SignalMetric.Pressure);
+        int gasResistanceSignal = Slot(SignalMetric.GasResistance);
+        int estimatedIaqSignal = Slot(SignalMetric.EstimatedIaq);
+        int gasLoadSignal = Slot(SignalMetric.GasLoad);
+        int signalCount = Slot(SignalMetric.Count);
 
-        using var pointLease = new TimeSeriesPointBufferLease(6, readings.Length);
-        Span<int> counts = stackalloc int[6];
+        using var pointLease = new TimeSeriesPointBufferLease(signalCount, readings.Length);
+        Span<int> counts = stackalloc int[signalCount];
 
         for (int rowIndex = 0; rowIndex < readings.Length; rowIndex++)
         {
             ref readonly ProcessedWeatherReading reading = ref readings[rowIndex];
             DateTimeOffset observedAtUtc = reading.ObservedAtUtc;
-            MeterologyState meterology = reading.CalculateMeterology();
+            MeteorologyState meteorology = reading.CalculateMeteorology();
 
             AddPoint(
                 pointLease.GetBuffer(temperatureSignal),
@@ -335,13 +337,13 @@ internal static class StationDetailAnalytics
                 pointLease.GetBuffer(estimatedIaqSignal),
                 ref counts[estimatedIaqSignal],
                 observedAtUtc,
-                meterology.EstimatedIaqIndex
+                meteorology.EstimatedIaqIndex
             );
             AddPoint(
                 pointLease.GetBuffer(gasLoadSignal),
                 ref counts[gasLoadSignal],
                 observedAtUtc,
-                meterology.GasLoadPercent
+                meteorology.GasLoadPercent
             );
         }
 
@@ -403,9 +405,9 @@ internal static class StationDetailAnalytics
 
     internal static StationDetectedEventView[] BuildDetectedEvents(ProcessedWeatherReading[] readings)
     {
-        MeterologyObservation[] observations = CreateObservations(readings);
+        MeteorologyObservation[] observations = CreateObservations(readings);
 
-        MeterologyDetectedEvent[] detectedEvents = MeterologyTimeSeriesAnalyzer.DetectEvents(observations);
+        MeteorologyDetectedEvent[] detectedEvents = MeteorologyTimeSeriesAnalyzer.DetectEvents(observations);
         var eventViews = new StationDetectedEventView[detectedEvents.Length];
         for (int eventIndex = 0; eventIndex < detectedEvents.Length; eventIndex++)
         {
@@ -426,7 +428,7 @@ internal static class StationDetailAnalytics
         double? exceedanceThreshold = null
     )
     {
-        TimeSeriesStatistics? statistics = MeterologyTimeSeriesAnalyzer.CalculateStatistics(
+        TimeSeriesStatistics? statistics = MeteorologyTimeSeriesAnalyzer.CalculateStatistics(
             points,
             exceedanceThreshold
         );
@@ -472,7 +474,7 @@ internal static class StationDetailAnalytics
             return null;
         }
 
-        TimeSeriesCorrelation? correlation = MeterologyTimeSeriesAnalyzer.CalculateCorrelation(
+        TimeSeriesCorrelation? correlation = MeteorologyTimeSeriesAnalyzer.CalculateCorrelation(
             leftPoints[..pointCount],
             rightPoints[..pointCount]
         );
@@ -501,8 +503,8 @@ internal static class StationDetailAnalytics
                 value = reading.GasResistanceOhms;
                 return true;
             case RelationshipMetric.AbsoluteHumidity:
-                MeterologyState meterology = reading.CalculateMeterology();
-                if (meterology.AbsoluteHumidityGM3 is double absoluteHumidity)
+                MeteorologyState meteorology = reading.CalculateMeteorology();
+                if (meteorology.AbsoluteHumidityGM3 is double absoluteHumidity)
                 {
                     value = absoluteHumidity;
                     return true;
@@ -517,7 +519,7 @@ internal static class StationDetailAnalytics
 
     private static StationSignalAnalysisView? CreateSignalAnalysis(string label, ReadOnlySpan<TimeSeriesPoint> points)
     {
-        TimeSeriesSignalAnalysis? analysis = MeterologyTimeSeriesAnalyzer.AnalyzeSignal(points);
+        TimeSeriesSignalAnalysis? analysis = MeteorologyTimeSeriesAnalyzer.AnalyzeSignal(points);
         return analysis is null ? null : new StationSignalAnalysisView(label, analysis.Value);
     }
 
@@ -568,19 +570,19 @@ internal static class StationDetailAnalytics
         pointCount++;
     }
 
-    private static MeterologyObservation[] CreateObservations(ProcessedWeatherReading[] readings)
+    private static MeteorologyObservation[] CreateObservations(ProcessedWeatherReading[] readings)
     {
-        var observations = new MeterologyObservation[readings.Length];
+        var observations = new MeteorologyObservation[readings.Length];
         for (int rowIndex = 0; rowIndex < readings.Length; rowIndex++)
         {
             ref readonly ProcessedWeatherReading reading = ref readings[rowIndex];
-            observations[rowIndex] = new MeterologyObservation(
+            observations[rowIndex] = new MeteorologyObservation(
                 reading.ObservedAtUtc,
                 reading.HasTemperature ? reading.TemperatureC : null,
                 reading.HasHumidity ? reading.HumidityPercent : null,
                 reading.HasPressure ? reading.PressureHPa : null,
                 reading.HasGasResistance ? reading.GasResistanceOhms : null,
-                reading.CalculateMeterology()
+                reading.CalculateMeteorology()
             );
         }
 
@@ -627,5 +629,46 @@ internal static class StationDetailAnalytics
         Pressure,
         GasResistance,
         AbsoluteHumidity,
+    }
+
+    private static int Slot(SummaryMetric metric) => (int)metric;
+
+    private static int Slot(SignalMetric metric) => (int)metric;
+
+    private enum SummaryMetric : byte
+    {
+        Temperature,
+        Humidity,
+        Pressure,
+        GasResistance,
+        DewPoint,
+        AbsoluteHumidity,
+        VaporPressureDeficit,
+        PressureAltitude,
+        EquivalentPotentialTemperature,
+        ApparentTemperature,
+        CloudBase,
+        CondensationRisk,
+        SpeedOfSound,
+        SeaLevelPressure,
+        MoistStaticEnergy,
+        RadioRefractivity,
+        EstimatedIaq,
+        HumidityCompensatedGasScore,
+        GasLoad,
+        EstimatedEco2,
+        EstimatedBvoc,
+        Count,
+    }
+
+    private enum SignalMetric : byte
+    {
+        Temperature,
+        Humidity,
+        Pressure,
+        GasResistance,
+        EstimatedIaq,
+        GasLoad,
+        Count,
     }
 }

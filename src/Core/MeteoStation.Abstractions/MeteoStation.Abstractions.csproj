@@ -5,6 +5,7 @@
 
   <ItemGroup>
     <PackageReference Include="Bia.ValueBuffers" />
+    <PackageReference Include="Iot.Device.Bindings" />
     <PackageReference Include="ValueResult" />
     <PackageReference Include="System.Device.Gpio" />
   </ItemGroup>

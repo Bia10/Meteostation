@@ -1,13 +1,13 @@
-namespace MeteoStation.Meterology;
+namespace MeteoStation.Meteorology;
 
-public static class MeterologyCalculator
+public static class MeteorologyCalculator
 {
-    public static MeterologyState Calculate(
-        in MeterologyInput input,
-        double gasBaselineOhms = MeterologyConstants.DefaultGasBaselineOhms
+    public static MeteorologyState Calculate(
+        in MeteorologyInput input,
+        double gasBaselineOhms = MeteorologyConstants.DefaultGasBaselineOhms
     )
     {
-        var state = new MeterologyState();
+        var state = new MeteorologyState();
 
         if (
             input.TemperatureC is double temperatureC
@@ -28,14 +28,14 @@ public static class MeterologyCalculator
         return CalculateGasState(in input, state, gasBaselineOhms);
     }
 
-    private static MeterologyState CalculateThermodynamicState(
-        in MeterologyInput input,
-        MeterologyState state,
+    private static MeteorologyState CalculateThermodynamicState(
+        in MeteorologyInput input,
+        MeteorologyState state,
         double temperatureC,
         double relativeHumidityPercent
     )
     {
-        double temperatureKelvin = temperatureC + MeterologyConstants.KelvinOffsetCelsius;
+        double temperatureKelvin = temperatureC + MeteorologyConstants.KelvinOffsetCelsius;
         if (temperatureKelvin <= 0.0)
         {
             return state;
@@ -44,9 +44,9 @@ public static class MeterologyCalculator
         double clampedRelativeHumidityPercent = Math.Clamp(
             relativeHumidityPercent,
             0.0,
-            MeterologyConstants.PercentScale
+            MeteorologyConstants.PercentScale
         );
-        double relativeHumidityRatio = clampedRelativeHumidityPercent / MeterologyConstants.PercentScale;
+        double relativeHumidityRatio = clampedRelativeHumidityPercent / MeteorologyConstants.PercentScale;
         double saturationVaporPressureHPa = CalculateSaturationVaporPressureOverLiquidHPa(temperatureC);
         double? saturationVaporPressureOverIceHPa =
             temperatureC <= 0.0 ? CalculateSaturationVaporPressureOverIceHPa(temperatureC) : null;
@@ -107,8 +107,8 @@ public static class MeterologyCalculator
             : state;
     }
 
-    private static MeterologyState CalculateMoistAirPressureState(
-        MeterologyState state,
+    private static MeteorologyState CalculateMoistAirPressureState(
+        MeteorologyState state,
         double temperatureC,
         double temperatureKelvin,
         double saturationVaporPressureHPa,
@@ -118,52 +118,52 @@ public static class MeterologyCalculator
     )
     {
         double dryAirPartialPressureHPa = pressureHPa - actualVaporPressureHPa;
-        double actualPressurePa = pressureHPa * MeterologyConstants.HectoPascalsToPascals;
-        double dryAirPartialPressurePa = dryAirPartialPressureHPa * MeterologyConstants.HectoPascalsToPascals;
-        double actualVaporPressurePa = actualVaporPressureHPa * MeterologyConstants.HectoPascalsToPascals;
+        double actualPressurePa = pressureHPa * MeteorologyConstants.HectoPascalsToPascals;
+        double dryAirPartialPressurePa = dryAirPartialPressureHPa * MeteorologyConstants.HectoPascalsToPascals;
+        double actualVaporPressurePa = actualVaporPressureHPa * MeteorologyConstants.HectoPascalsToPascals;
         double mixingRatioKgKg = CalculateMixingRatioKgKg(actualVaporPressureHPa, pressureHPa);
         double specificHumidityKgKg = mixingRatioKgKg / (1.0 + mixingRatioKgKg);
         double saturationMixingRatioKgKg = CalculateMixingRatioKgKg(saturationVaporPressureHPa, pressureHPa);
         double virtualTemperatureKelvin = CalculateVirtualTemperatureKelvin(temperatureKelvin, mixingRatioKgKg);
         double dryAirDensityKgM3 =
-            dryAirPartialPressurePa / (MeterologyConstants.DryAirSpecificGasConstantJPerKgK * temperatureKelvin);
+            dryAirPartialPressurePa / (MeteorologyConstants.DryAirSpecificGasConstantJPerKgK * temperatureKelvin);
         double moistAirDensityKgM3 =
-            actualPressurePa / (MeterologyConstants.DryAirSpecificGasConstantJPerKgK * virtualTemperatureKelvin);
+            actualPressurePa / (MeteorologyConstants.DryAirSpecificGasConstantJPerKgK * virtualTemperatureKelvin);
         double potentialTemperatureK =
             temperatureKelvin
             * Math.Pow(
-                MeterologyConstants.StandardReferencePressureHPa / pressureHPa,
-                MeterologyConstants.PotentialTemperatureExponent
+                MeteorologyConstants.StandardReferencePressureHPa / pressureHPa,
+                MeteorologyConstants.PotentialTemperatureExponent
             );
         double virtualPotentialTemperatureK =
             virtualTemperatureKelvin
             * Math.Pow(
-                MeterologyConstants.StandardReferencePressureHPa / pressureHPa,
-                MeterologyConstants.PotentialTemperatureExponent
+                MeteorologyConstants.StandardReferencePressureHPa / pressureHPa,
+                MeteorologyConstants.PotentialTemperatureExponent
             );
         double equivalentPotentialTemperatureK = dewPointC is null
             ? potentialTemperatureK
             : CalculateEquivalentPotentialTemperatureKelvin(
                 temperatureKelvin,
                 pressureHPa,
-                dewPointC.Value + MeterologyConstants.KelvinOffsetCelsius,
+                dewPointC.Value + MeteorologyConstants.KelvinOffsetCelsius,
                 mixingRatioKgKg
             );
         double? wetBulbPotentialTemperatureK = CalculateWetBulbPotentialTemperatureFromEquivalentPotentialTemperatureK(
             equivalentPotentialTemperatureK
         );
         double latentEnthalpyKJKg =
-            (mixingRatioKgKg * MeterologyConstants.LatentHeatOfVaporizationJPerKg)
-            / MeterologyConstants.GramsPerKilogram;
+            (mixingRatioKgKg * MeteorologyConstants.LatentHeatOfVaporizationJPerKg)
+            / MeteorologyConstants.GramsPerKilogram;
         double sensibleEnthalpyKJKg =
             (
-                MeterologyConstants.DryAirSpecificHeatJPerKgK * temperatureC
-                + mixingRatioKgKg * (MeterologyConstants.WaterVaporSpecificHeatJPerKgK * temperatureC)
-            ) / MeterologyConstants.GramsPerKilogram;
+                MeteorologyConstants.DryAirSpecificHeatJPerKgK * temperatureC
+                + mixingRatioKgKg * (MeteorologyConstants.WaterVaporSpecificHeatJPerKgK * temperatureC)
+            ) / MeteorologyConstants.GramsPerKilogram;
         double specificEnthalpyKJKg = sensibleEnthalpyKJKg + latentEnthalpyKJKg;
         double moistAirSpecificHeatJPerKgK =
-            ((1.0 - specificHumidityKgKg) * MeterologyConstants.DryAirSpecificHeatJPerKgK)
-            + (specificHumidityKgKg * MeterologyConstants.WaterVaporSpecificHeatJPerKgK);
+            ((1.0 - specificHumidityKgKg) * MeteorologyConstants.DryAirSpecificHeatJPerKgK)
+            + (specificHumidityKgKg * MeteorologyConstants.WaterVaporSpecificHeatJPerKgK);
         double moistAirSpecificGasConstantJPerKgK = actualPressurePa / (moistAirDensityKgM3 * temperatureKelvin);
         double moistAirIsochoricSpecificHeatJPerKgK = moistAirSpecificHeatJPerKgK - moistAirSpecificGasConstantJPerKgK;
         double? heatCapacityRatio =
@@ -179,20 +179,20 @@ public static class MeterologyCalculator
         double thermalDiffusivityM2S = thermalConductivityWPerMK / (moistAirDensityKgM3 * moistAirSpecificHeatJPerKgK);
         double prandtlNumber = (dynamicViscosityPaS * moistAirSpecificHeatJPerKgK) / thermalConductivityWPerMK;
         double totalMolarDensityMolM3 =
-            actualPressurePa / (MeterologyConstants.UniversalGasConstantJPerMolK * temperatureKelvin);
+            actualPressurePa / (MeteorologyConstants.UniversalGasConstantJPerMolK * temperatureKelvin);
         double waterVaporMolarDensityMolM3 =
-            actualVaporPressurePa / (MeterologyConstants.UniversalGasConstantJPerMolK * temperatureKelvin);
+            actualVaporPressurePa / (MeteorologyConstants.UniversalGasConstantJPerMolK * temperatureKelvin);
         double waterVaporMoleFraction = actualVaporPressureHPa / pressureHPa;
         double dryAirMoleFraction = 1.0 - waterVaporMoleFraction;
-        double waterVaporMoleculesPerM3 = waterVaporMolarDensityMolM3 * MeterologyConstants.AvogadroConstantPerMol;
+        double waterVaporMoleculesPerM3 = waterVaporMolarDensityMolM3 * MeteorologyConstants.AvogadroConstantPerMol;
         double meanMolarMassGPerMol =
-            (dryAirMoleFraction * MeterologyConstants.DryAirMolarMassGPerMol)
-            + (waterVaporMoleFraction * MeterologyConstants.WaterVaporMolarMassGPerMol);
+            (dryAirMoleFraction * MeteorologyConstants.DryAirMolarMassGPerMol)
+            + (waterVaporMoleFraction * MeteorologyConstants.WaterVaporMolarMassGPerMol);
         double pressureAltitudeM = CalculatePressureAltitudeM(pressureHPa);
         double densityAltitudeM = CalculateDensityAltitudeM(moistAirDensityKgM3);
         double relativeAirDensityPercent =
-            (moistAirDensityKgM3 / MeterologyConstants.StandardSeaLevelDensityKgPerM3)
-            * MeterologyConstants.PercentScale;
+            (moistAirDensityKgM3 / MeteorologyConstants.StandardSeaLevelDensityKgPerM3)
+            * MeteorologyConstants.PercentScale;
         double radioRefractivityN = CalculateRadioRefractivityForKelvinN(
             pressureHPa,
             actualVaporPressureHPa,
@@ -201,13 +201,13 @@ public static class MeterologyCalculator
 
         return state with
         {
-            MixingRatioGKg = mixingRatioKgKg * MeterologyConstants.GramsPerKilogram,
-            SaturationMixingRatioGKg = saturationMixingRatioKgKg * MeterologyConstants.GramsPerKilogram,
-            SpecificHumidityGKg = specificHumidityKgKg * MeterologyConstants.GramsPerKilogram,
+            MixingRatioGKg = mixingRatioKgKg * MeteorologyConstants.GramsPerKilogram,
+            SaturationMixingRatioGKg = saturationMixingRatioKgKg * MeteorologyConstants.GramsPerKilogram,
+            SpecificHumidityGKg = specificHumidityKgKg * MeteorologyConstants.GramsPerKilogram,
             DryAirPartialPressureHPa = dryAirPartialPressureHPa,
             DryAirDensityKgM3 = dryAirDensityKgM3,
             MoistAirDensityKgM3 = moistAirDensityKgM3,
-            VirtualTemperatureC = virtualTemperatureKelvin - MeterologyConstants.KelvinOffsetCelsius,
+            VirtualTemperatureC = virtualTemperatureKelvin - MeteorologyConstants.KelvinOffsetCelsius,
             PotentialTemperatureK = potentialTemperatureK,
             VirtualPotentialTemperatureK = virtualPotentialTemperatureK,
             EquivalentPotentialTemperatureK = equivalentPotentialTemperatureK,
@@ -232,24 +232,25 @@ public static class MeterologyCalculator
             DryAirMoleFraction = dryAirMoleFraction,
             WaterVaporMoleFraction = waterVaporMoleFraction,
             MeanMolarMassGPerMol = meanMolarMassGPerMol,
-            OxygenPartialPressureHPa = MeterologyConstants.DryAirOxygenMoleFraction * dryAirPartialPressureHPa,
+            OxygenPartialPressureHPa = MeteorologyConstants.DryAirOxygenMoleFraction * dryAirPartialPressureHPa,
             LiftedCondensationLevelM = dewPointC is null
                 ? null
                 : Math.Max(
                     0.0,
-                    MeterologyConstants.LiftedCondensationLevelMetersPerDegreeCelsius * (temperatureC - dewPointC.Value)
+                    MeteorologyConstants.LiftedCondensationLevelMetersPerDegreeCelsius
+                        * (temperatureC - dewPointC.Value)
                 ),
             PressureAltitudeM = pressureAltitudeM,
             DensityAltitudeM = densityAltitudeM,
             RelativeAirDensityPercent = relativeAirDensityPercent,
             RadioRefractivityN = radioRefractivityN,
-            RefractiveIndex = 1.0 + (radioRefractivityN * MeterologyConstants.RefractivityToRefractiveIndexScale),
+            RefractiveIndex = 1.0 + (radioRefractivityN * MeteorologyConstants.RefractivityToRefractiveIndexScale),
         };
     }
 
-    private static MeterologyState CalculateGasState(
-        in MeterologyInput input,
-        MeterologyState state,
+    private static MeteorologyState CalculateGasState(
+        in MeteorologyInput input,
+        MeteorologyState state,
         double gasBaselineOhms
     )
     {
@@ -258,7 +259,7 @@ public static class MeterologyCalculator
             return state;
         }
 
-        double gasConductanceMicroSiemens = MeterologyConstants.MicroSiemensPerSiemens / gasResistanceOhms;
+        double gasConductanceMicroSiemens = MeteorologyConstants.MicroSiemensPerSiemens / gasResistanceOhms;
         double log10GasResistance = Math.Log10(gasResistanceOhms);
 
         state = state with
@@ -275,8 +276,8 @@ public static class MeterologyCalculator
         double gasBaselineRatio = gasResistanceOhms / gasBaselineOhms;
         double gasBaselineLog10Delta = log10GasResistance - Math.Log10(gasBaselineOhms);
         double humidityCompensatedGasScorePercent =
-            Math.Clamp(gasBaselineRatio, 0.0, 1.0) * MeterologyConstants.PercentScale;
-        double gasLoadPercent = Math.Clamp(1.0 - gasBaselineRatio, 0.0, 1.0) * MeterologyConstants.PercentScale;
+            Math.Clamp(gasBaselineRatio, 0.0, 1.0) * MeteorologyConstants.PercentScale;
+        double gasLoadPercent = Math.Clamp(1.0 - gasBaselineRatio, 0.0, 1.0) * MeteorologyConstants.PercentScale;
         double directGasScorePercent = humidityCompensatedGasScorePercent;
 
         state = state with
@@ -324,9 +325,9 @@ public static class MeterologyCalculator
         }
 
         return Math.Clamp(
-            (actualVaporPressureHPa / targetSaturationVaporPressureHPa) * MeterologyConstants.PercentScale,
+            (actualVaporPressureHPa / targetSaturationVaporPressureHPa) * MeteorologyConstants.PercentScale,
             0.0,
-            MeterologyConstants.PercentScale
+            MeteorologyConstants.PercentScale
         );
     }
 
@@ -336,11 +337,11 @@ public static class MeterologyCalculator
         double meanVirtualTemperatureC
     )
     {
-        double meanVirtualTemperatureK = meanVirtualTemperatureC + MeterologyConstants.KelvinOffsetCelsius;
+        double meanVirtualTemperatureK = meanVirtualTemperatureC + MeteorologyConstants.KelvinOffsetCelsius;
         return stationPressureHPa
             * Math.Exp(
-                (MeterologyConstants.StandardGravityMps2 * elevationM)
-                    / (MeterologyConstants.DryAirSpecificGasConstantJPerKgK * meanVirtualTemperatureK)
+                (MeteorologyConstants.StandardGravityMps2 * elevationM)
+                    / (MeteorologyConstants.DryAirSpecificGasConstantJPerKgK * meanVirtualTemperatureK)
             );
     }
 
@@ -350,9 +351,9 @@ public static class MeterologyCalculator
         double meanVirtualTemperatureC
     )
     {
-        double meanVirtualTemperatureK = meanVirtualTemperatureC + MeterologyConstants.KelvinOffsetCelsius;
-        return (MeterologyConstants.DryAirSpecificGasConstantJPerKgK * meanVirtualTemperatureK)
-            / MeterologyConstants.StandardGravityMps2
+        double meanVirtualTemperatureK = meanVirtualTemperatureC + MeteorologyConstants.KelvinOffsetCelsius;
+        return (MeteorologyConstants.DryAirSpecificGasConstantJPerKgK * meanVirtualTemperatureK)
+            / MeteorologyConstants.StandardGravityMps2
             * Math.Log(initialPressureHPa / currentPressureHPa);
     }
 
@@ -362,23 +363,23 @@ public static class MeterologyCalculator
         double virtualTemperatureC
     )
     {
-        double pressureTrendHPaPerSecond = pressureTrendHPaPerHour / MeterologyConstants.SecondsPerHour;
-        double virtualTemperatureK = virtualTemperatureC + MeterologyConstants.KelvinOffsetCelsius;
-        return -(MeterologyConstants.DryAirSpecificGasConstantJPerKgK * virtualTemperatureK)
-            / (MeterologyConstants.StandardGravityMps2 * pressureHPa)
+        double pressureTrendHPaPerSecond = pressureTrendHPaPerHour / MeteorologyConstants.SecondsPerHour;
+        double virtualTemperatureK = virtualTemperatureC + MeteorologyConstants.KelvinOffsetCelsius;
+        return -(MeteorologyConstants.DryAirSpecificGasConstantJPerKgK * virtualTemperatureK)
+            / (MeteorologyConstants.StandardGravityMps2 * pressureHPa)
             * pressureTrendHPaPerSecond;
     }
 
     public static double CalculateMoistStaticEnergyKJKg(double temperatureC, double specificHumidityGKg, double heightM)
     {
-        double temperatureK = temperatureC + MeterologyConstants.KelvinOffsetCelsius;
-        double specificHumidityKgKg = specificHumidityGKg / MeterologyConstants.GramsPerKilogram;
+        double temperatureK = temperatureC + MeteorologyConstants.KelvinOffsetCelsius;
+        double specificHumidityKgKg = specificHumidityGKg / MeteorologyConstants.GramsPerKilogram;
         double moistStaticEnergyJPerKg =
-            (MeterologyConstants.DryAirSpecificHeatJPerKgK * temperatureK)
-            + (MeterologyConstants.StandardGravityMps2 * heightM)
-            + (MeterologyConstants.LatentHeatOfVaporizationJPerKg * specificHumidityKgKg);
+            (MeteorologyConstants.DryAirSpecificHeatJPerKgK * temperatureK)
+            + (MeteorologyConstants.StandardGravityMps2 * heightM)
+            + (MeteorologyConstants.LatentHeatOfVaporizationJPerKg * specificHumidityKgKg);
 
-        return moistStaticEnergyJPerKg / MeterologyConstants.GramsPerKilogram;
+        return moistStaticEnergyJPerKg / MeteorologyConstants.GramsPerKilogram;
     }
 
     public static double CalculateEquivalentPotentialTemperatureK(
@@ -388,9 +389,9 @@ public static class MeterologyCalculator
         double mixingRatioGKg
     )
     {
-        double temperatureKelvin = temperatureC + MeterologyConstants.KelvinOffsetCelsius;
-        double dewPointKelvin = dewPointC + MeterologyConstants.KelvinOffsetCelsius;
-        double mixingRatioKgKg = mixingRatioGKg / MeterologyConstants.GramsPerKilogram;
+        double temperatureKelvin = temperatureC + MeteorologyConstants.KelvinOffsetCelsius;
+        double dewPointKelvin = dewPointC + MeteorologyConstants.KelvinOffsetCelsius;
+        double mixingRatioKgKg = mixingRatioGKg / MeteorologyConstants.GramsPerKilogram;
 
         return CalculateEquivalentPotentialTemperatureKelvin(
             temperatureKelvin,
@@ -406,15 +407,15 @@ public static class MeterologyCalculator
     public static double CalculateApparentTemperatureC(double temperatureC, double actualVaporPressureHPa) =>
         temperatureC
         + (
-            MeterologyConstants.ApparentTemperatureVaporPressureWeight * actualVaporPressureHPa
-            - MeterologyConstants.ApparentTemperatureCalmWindOffsetCelsius
+            MeteorologyConstants.ApparentTemperatureVaporPressureWeight * actualVaporPressureHPa
+            - MeteorologyConstants.ApparentTemperatureCalmWindOffsetCelsius
         );
 
     public static double CalculateDynamicViscosityPaS(double temperatureC) =>
-        CalculateDynamicViscosityForKelvinPaS(temperatureC + MeterologyConstants.KelvinOffsetCelsius);
+        CalculateDynamicViscosityForKelvinPaS(temperatureC + MeteorologyConstants.KelvinOffsetCelsius);
 
     public static double CalculateThermalConductivityWPerMK(double temperatureC) =>
-        CalculateThermalConductivityForKelvinWPerMK(temperatureC + MeterologyConstants.KelvinOffsetCelsius);
+        CalculateThermalConductivityForKelvinWPerMK(temperatureC + MeteorologyConstants.KelvinOffsetCelsius);
 
     public static double CalculateRadioRefractivityN(
         double pressureHPa,
@@ -424,14 +425,14 @@ public static class MeterologyCalculator
         CalculateRadioRefractivityForKelvinN(
             pressureHPa,
             actualVaporPressureHPa,
-            temperatureC + MeterologyConstants.KelvinOffsetCelsius
+            temperatureC + MeteorologyConstants.KelvinOffsetCelsius
         );
 
     public static double CalculateStaticPressureForceN(double pressureHPa, double areaM2) =>
-        pressureHPa * MeterologyConstants.HectoPascalsToPascals * areaM2;
+        pressureHPa * MeteorologyConstants.HectoPascalsToPascals * areaM2;
 
     public static double CalculateBuoyantForceN(double fluidDensityKgM3, double displacedVolumeM3) =>
-        fluidDensityKgM3 * MeterologyConstants.StandardGravityMps2 * displacedVolumeM3;
+        fluidDensityKgM3 * MeteorologyConstants.StandardGravityMps2 * displacedVolumeM3;
 
     public static double CalculateReynoldsNumber(
         double fluidDensityKgM3,
@@ -442,72 +443,72 @@ public static class MeterologyCalculator
 
     public static double CalculateEstimatedIaqIndex(double gasQualityScorePercent) =>
         Math.Clamp(
-            (MeterologyConstants.PercentScale - gasQualityScorePercent)
-                * (MeterologyConstants.IaqMaximumIndex / MeterologyConstants.PercentScale),
+            (MeteorologyConstants.PercentScale - gasQualityScorePercent)
+                * (MeteorologyConstants.IaqMaximumIndex / MeteorologyConstants.PercentScale),
             0.0,
-            MeterologyConstants.IaqMaximumIndex
+            MeteorologyConstants.IaqMaximumIndex
         );
 
     public static double CalculateEstimatedEco2Ppm(double estimatedIaqIndex)
     {
-        double normalizedIaqIndex = Math.Clamp(estimatedIaqIndex / MeterologyConstants.IaqMaximumIndex, 0.0, 1.0);
+        double normalizedIaqIndex = Math.Clamp(estimatedIaqIndex / MeteorologyConstants.IaqMaximumIndex, 0.0, 1.0);
 
-        return MeterologyConstants.EstimatedEco2BaselinePpm
+        return MeteorologyConstants.EstimatedEco2BaselinePpm
             + (
-                Math.Pow(normalizedIaqIndex, MeterologyConstants.EstimatedEco2Exponent)
-                * MeterologyConstants.EstimatedEco2RangePpm
+                Math.Pow(normalizedIaqIndex, MeteorologyConstants.EstimatedEco2Exponent)
+                * MeteorologyConstants.EstimatedEco2RangePpm
             );
     }
 
     public static double CalculateEstimatedBvocPpm(double estimatedIaqIndex)
     {
-        double normalizedIaqIndex = Math.Clamp(estimatedIaqIndex / MeterologyConstants.IaqMaximumIndex, 0.0, 1.0);
+        double normalizedIaqIndex = Math.Clamp(estimatedIaqIndex / MeteorologyConstants.IaqMaximumIndex, 0.0, 1.0);
 
-        return MeterologyConstants.EstimatedBvocBaselinePpm
+        return MeteorologyConstants.EstimatedBvocBaselinePpm
             + (
-                Math.Pow(normalizedIaqIndex, MeterologyConstants.EstimatedBvocExponent)
-                * MeterologyConstants.EstimatedBvocRangePpm
+                Math.Pow(normalizedIaqIndex, MeteorologyConstants.EstimatedBvocExponent)
+                * MeteorologyConstants.EstimatedBvocRangePpm
             );
     }
 
     public static string ClassifyAirQualityCategory(double estimatedIaqIndex) =>
         estimatedIaqIndex switch
         {
-            <= MeterologyConstants.GasQualityCategoryExcellentMaximumIndex => "Excellent",
-            <= MeterologyConstants.GasQualityCategoryGoodMaximumIndex => "Good",
-            <= MeterologyConstants.GasQualityCategoryModerateMaximumIndex => "Moderate",
-            <= MeterologyConstants.GasQualityCategoryUnhealthyMaximumIndex => "Unhealthy",
+            <= MeteorologyConstants.GasQualityCategoryExcellentMaximumIndex => "Excellent",
+            <= MeteorologyConstants.GasQualityCategoryGoodMaximumIndex => "Good",
+            <= MeteorologyConstants.GasQualityCategoryModerateMaximumIndex => "Moderate",
+            <= MeteorologyConstants.GasQualityCategoryUnhealthyMaximumIndex => "Unhealthy",
             _ => "Very Unhealthy",
         };
 
     public static string ClassifyDewPointComfort(double dewPointC) =>
         dewPointC switch
         {
-            < MeterologyConstants.DewPointComfortDryThresholdC => "Dry",
-            < MeterologyConstants.DewPointComfortComfortableThresholdC => "Comfortable",
-            < MeterologyConstants.DewPointComfortHumidThresholdC => "Humid",
-            < MeterologyConstants.DewPointComfortMuggyThresholdC => "Muggy",
+            < MeteorologyConstants.DewPointComfortDryThresholdC => "Dry",
+            < MeteorologyConstants.DewPointComfortComfortableThresholdC => "Comfortable",
+            < MeteorologyConstants.DewPointComfortHumidThresholdC => "Humid",
+            < MeteorologyConstants.DewPointComfortMuggyThresholdC => "Muggy",
             _ => "Oppressive",
         };
 
     public static string ClassifyIndoorComfortZone(double temperatureC, double relativeHumidityPercent)
     {
-        if (temperatureC < MeterologyConstants.ComfortTemperatureLowerC)
+        if (temperatureC < MeteorologyConstants.ComfortTemperatureLowerC)
         {
             return "Cool";
         }
 
-        if (temperatureC > MeterologyConstants.ComfortTemperatureUpperC)
+        if (temperatureC > MeteorologyConstants.ComfortTemperatureUpperC)
         {
             return "Warm";
         }
 
-        if (relativeHumidityPercent < MeterologyConstants.ComfortHumidityLowerPercent)
+        if (relativeHumidityPercent < MeteorologyConstants.ComfortHumidityLowerPercent)
         {
             return "Dry";
         }
 
-        if (relativeHumidityPercent > MeterologyConstants.ComfortHumidityUpperPercent)
+        if (relativeHumidityPercent > MeteorologyConstants.ComfortHumidityUpperPercent)
         {
             return "Humid";
         }
@@ -517,43 +518,43 @@ public static class MeterologyCalculator
 
     public static double CalculateHumidifierControlErrorPercent(
         double relativeHumidityPercent,
-        double targetHumidityPercent = MeterologyConstants.ComfortTargetHumidityPercent
+        double targetHumidityPercent = MeteorologyConstants.ComfortTargetHumidityPercent
     ) => Math.Max(0.0, targetHumidityPercent - relativeHumidityPercent);
 
     public static double CalculateDehumidifierControlErrorPercent(
         double relativeHumidityPercent,
-        double targetHumidityPercent = MeterologyConstants.ComfortTargetHumidityPercent
+        double targetHumidityPercent = MeteorologyConstants.ComfortTargetHumidityPercent
     ) => Math.Max(0.0, relativeHumidityPercent - targetHumidityPercent);
 
     public static double CalculateApproximateCloudBaseM(double temperatureC, double dewPointC) =>
-        Math.Max(0.0, MeterologyConstants.LiftedCondensationLevelMetersPerDegreeCelsius * (temperatureC - dewPointC));
+        Math.Max(0.0, MeteorologyConstants.LiftedCondensationLevelMetersPerDegreeCelsius * (temperatureC - dewPointC));
 
     public static double CalculateCondensationRiskPercent(double surfaceTemperatureC, double dewPointC)
     {
         double condensationRiskSignal =
-            (dewPointC - surfaceTemperatureC + MeterologyConstants.CondensationRiskMarginScaleC)
-            / MeterologyConstants.CondensationRiskMarginScaleC;
-        return Math.Clamp(condensationRiskSignal * MeterologyConstants.PercentScale, 0.0, 100.0);
+            (dewPointC - surfaceTemperatureC + MeteorologyConstants.CondensationRiskMarginScaleC)
+            / MeteorologyConstants.CondensationRiskMarginScaleC;
+        return Math.Clamp(condensationRiskSignal * MeteorologyConstants.PercentScale, 0.0, 100.0);
     }
 
     public static string ClassifyPressureTendency(double pressureTrendHPaPerHour)
     {
-        if (pressureTrendHPaPerHour <= -MeterologyConstants.PressureTendencyStrongThresholdHPaPerHour)
+        if (pressureTrendHPaPerHour <= -MeteorologyConstants.PressureTendencyStrongThresholdHPaPerHour)
         {
             return "Falling Fast";
         }
 
-        if (pressureTrendHPaPerHour < -MeterologyConstants.PressureTendencySteadyThresholdHPaPerHour)
+        if (pressureTrendHPaPerHour < -MeteorologyConstants.PressureTendencySteadyThresholdHPaPerHour)
         {
             return "Falling";
         }
 
-        if (pressureTrendHPaPerHour >= MeterologyConstants.PressureTendencyStrongThresholdHPaPerHour)
+        if (pressureTrendHPaPerHour >= MeteorologyConstants.PressureTendencyStrongThresholdHPaPerHour)
         {
             return "Rising Fast";
         }
 
-        if (pressureTrendHPaPerHour > MeterologyConstants.PressureTendencySteadyThresholdHPaPerHour)
+        if (pressureTrendHPaPerHour > MeteorologyConstants.PressureTendencySteadyThresholdHPaPerHour)
         {
             return "Rising";
         }
@@ -571,16 +572,16 @@ public static class MeterologyCalculator
     )
     {
         if (
-            pressureTrendHPaPerHour <= -MeterologyConstants.PressureTendencySteadyThresholdHPaPerHour
-            || pressureAnomalyHPa <= -MeterologyConstants.PressureAnomalyStrongThresholdHPa
+            pressureTrendHPaPerHour <= -MeteorologyConstants.PressureTendencySteadyThresholdHPaPerHour
+            || pressureAnomalyHPa <= -MeteorologyConstants.PressureAnomalyStrongThresholdHPa
         )
         {
             return relativeHumidityPercent is >= 70.0 ? "Deteriorating / Rain Risk" : "Deteriorating";
         }
 
         if (
-            pressureTrendHPaPerHour >= MeterologyConstants.PressureTendencySteadyThresholdHPaPerHour
-            || pressureAnomalyHPa >= MeterologyConstants.PressureAnomalyStrongThresholdHPa
+            pressureTrendHPaPerHour >= MeteorologyConstants.PressureTendencySteadyThresholdHPaPerHour
+            || pressureAnomalyHPa >= MeteorologyConstants.PressureAnomalyStrongThresholdHPa
         )
         {
             return "Improving";
@@ -598,17 +599,17 @@ public static class MeterologyCalculator
         surfaceTemperatureC <= dewPointC;
 
     private static double CalculateSaturationVaporPressureOverLiquidHPa(double temperatureC) =>
-        MeterologyConstants.MagnusBaseVaporPressureHPa
+        MeteorologyConstants.MagnusBaseVaporPressureHPa
         * Math.Exp(
-            (MeterologyConstants.MagnusLiquidCoefficientA * temperatureC)
-                / (MeterologyConstants.MagnusLiquidCoefficientB + temperatureC)
+            (MeteorologyConstants.MagnusLiquidCoefficientA * temperatureC)
+                / (MeteorologyConstants.MagnusLiquidCoefficientB + temperatureC)
         );
 
     private static double CalculateSaturationVaporPressureOverIceHPa(double temperatureC) =>
-        MeterologyConstants.MagnusBaseVaporPressureHPa
+        MeteorologyConstants.MagnusBaseVaporPressureHPa
         * Math.Exp(
-            (MeterologyConstants.MagnusIceCoefficientA * temperatureC)
-                / (MeterologyConstants.MagnusIceCoefficientB + temperatureC)
+            (MeteorologyConstants.MagnusIceCoefficientA * temperatureC)
+                / (MeteorologyConstants.MagnusIceCoefficientB + temperatureC)
         );
 
     private static double? CalculateDewPointC(double actualVaporPressureHPa)
@@ -618,61 +619,61 @@ public static class MeterologyCalculator
             return null;
         }
 
-        double gamma = Math.Log(actualVaporPressureHPa / MeterologyConstants.MagnusBaseVaporPressureHPa);
-        double gammaDenominator = MeterologyConstants.MagnusLiquidCoefficientA - gamma;
+        double gamma = Math.Log(actualVaporPressureHPa / MeteorologyConstants.MagnusBaseVaporPressureHPa);
+        double gammaDenominator = MeteorologyConstants.MagnusLiquidCoefficientA - gamma;
         return Math.Abs(gammaDenominator) < double.Epsilon
             ? null
-            : (MeterologyConstants.MagnusLiquidCoefficientB * gamma) / gammaDenominator;
+            : (MeteorologyConstants.MagnusLiquidCoefficientB * gamma) / gammaDenominator;
     }
 
     private static double? CalculateFrostPointC(double actualVaporPressureHPa)
     {
         // Frost point is the ice-equilibrium point and only exists at or below 0 C.
-        if (actualVaporPressureHPa <= 0.0 || actualVaporPressureHPa > MeterologyConstants.MagnusBaseVaporPressureHPa)
+        if (actualVaporPressureHPa <= 0.0 || actualVaporPressureHPa > MeteorologyConstants.MagnusBaseVaporPressureHPa)
         {
             return null;
         }
 
-        double gamma = Math.Log(actualVaporPressureHPa / MeterologyConstants.MagnusBaseVaporPressureHPa);
-        double gammaDenominator = MeterologyConstants.MagnusIceCoefficientA - gamma;
+        double gamma = Math.Log(actualVaporPressureHPa / MeteorologyConstants.MagnusBaseVaporPressureHPa);
+        double gammaDenominator = MeteorologyConstants.MagnusIceCoefficientA - gamma;
         return Math.Abs(gammaDenominator) < double.Epsilon
             ? null
-            : (MeterologyConstants.MagnusIceCoefficientB * gamma) / gammaDenominator;
+            : (MeteorologyConstants.MagnusIceCoefficientB * gamma) / gammaDenominator;
     }
 
     private static double CalculateAbsoluteHumidityGM3(double actualVaporPressureHPa, double temperatureKelvin)
     {
-        double actualVaporPressurePa = actualVaporPressureHPa * MeterologyConstants.HectoPascalsToPascals;
+        double actualVaporPressurePa = actualVaporPressureHPa * MeteorologyConstants.HectoPascalsToPascals;
         double waterVaporDensityKgM3 =
-            actualVaporPressurePa / (MeterologyConstants.WaterVaporSpecificGasConstantJPerKgK * temperatureKelvin);
-        return waterVaporDensityKgM3 * MeterologyConstants.GramsPerKilogram;
+            actualVaporPressurePa / (MeteorologyConstants.WaterVaporSpecificGasConstantJPerKgK * temperatureKelvin);
+        return waterVaporDensityKgM3 * MeteorologyConstants.GramsPerKilogram;
     }
 
     private static double CalculateMixingRatioKgKg(double actualVaporPressureHPa, double pressureHPa) =>
-        (MeterologyConstants.WaterVaporGasConstantRatio * actualVaporPressureHPa)
+        (MeteorologyConstants.WaterVaporGasConstantRatio * actualVaporPressureHPa)
         / (pressureHPa - actualVaporPressureHPa);
 
     private static double CalculateVirtualTemperatureKelvin(double temperatureKelvin, double mixingRatioKgKg) =>
         temperatureKelvin
-        * ((1.0 + (mixingRatioKgKg / MeterologyConstants.WaterVaporGasConstantRatio)) / (1.0 + mixingRatioKgKg));
+        * ((1.0 + (mixingRatioKgKg / MeteorologyConstants.WaterVaporGasConstantRatio)) / (1.0 + mixingRatioKgKg));
 
     private static double CalculatePressureAltitudeM(double pressureHPa) =>
-        MeterologyConstants.PressureAltitudeScaleHeightM
+        MeteorologyConstants.PressureAltitudeScaleHeightM
         * (
             1.0
             - Math.Pow(
-                pressureHPa / MeterologyConstants.StandardSeaLevelPressureHPa,
-                MeterologyConstants.PressureAltitudeExponent
+                pressureHPa / MeteorologyConstants.StandardSeaLevelPressureHPa,
+                MeteorologyConstants.PressureAltitudeExponent
             )
         );
 
     private static double CalculateDensityAltitudeM(double moistAirDensityKgM3) =>
-        (MeterologyConstants.StandardSeaLevelTemperatureK / MeterologyConstants.StandardTemperatureLapseRateKPerM)
+        (MeteorologyConstants.StandardSeaLevelTemperatureK / MeteorologyConstants.StandardTemperatureLapseRateKPerM)
         * (
             1.0
             - Math.Pow(
-                moistAirDensityKgM3 / MeterologyConstants.StandardSeaLevelDensityKgPerM3,
-                MeterologyConstants.DensityAltitudeExponent
+                moistAirDensityKgM3 / MeteorologyConstants.StandardSeaLevelDensityKgPerM3,
+                MeteorologyConstants.DensityAltitudeExponent
             )
         );
 
@@ -686,24 +687,24 @@ public static class MeterologyCalculator
         double liftedCondensationLevelTemperatureKelvin =
             1.0
                 / (
-                    (1.0 / (dewPointKelvin - MeterologyConstants.BoltonLclTemperatureOffsetK))
-                    + (Math.Log(temperatureKelvin / dewPointKelvin) / MeterologyConstants.BoltonLclTemperatureLogScale)
+                    (1.0 / (dewPointKelvin - MeteorologyConstants.BoltonLclTemperatureOffsetK))
+                    + (Math.Log(temperatureKelvin / dewPointKelvin) / MeteorologyConstants.BoltonLclTemperatureLogScale)
                 )
-            + MeterologyConstants.BoltonLclTemperatureOffsetK;
+            + MeteorologyConstants.BoltonLclTemperatureOffsetK;
         double pressureExponent =
-            MeterologyConstants.BoltonEquivalentPotentialPressureExponent
-            * (1.0 - MeterologyConstants.BoltonEquivalentPotentialPressureMoistureCorrection * mixingRatioKgKg);
+            MeteorologyConstants.BoltonEquivalentPotentialPressureExponent
+            * (1.0 - MeteorologyConstants.BoltonEquivalentPotentialPressureMoistureCorrection * mixingRatioKgKg);
         double moistureExponent =
             (
-                MeterologyConstants.BoltonEquivalentPotentialTemperatureFactorK
+                MeteorologyConstants.BoltonEquivalentPotentialTemperatureFactorK
                     / liftedCondensationLevelTemperatureKelvin
-                - MeterologyConstants.BoltonEquivalentPotentialTemperatureOffset
+                - MeteorologyConstants.BoltonEquivalentPotentialTemperatureOffset
             )
             * mixingRatioKgKg
-            * (1.0 + MeterologyConstants.BoltonEquivalentPotentialTemperatureMixingCorrection * mixingRatioKgKg);
+            * (1.0 + MeteorologyConstants.BoltonEquivalentPotentialTemperatureMixingCorrection * mixingRatioKgKg);
 
         return temperatureKelvin
-            * Math.Pow(MeterologyConstants.StandardReferencePressureHPa / pressureHPa, pressureExponent)
+            * Math.Pow(MeteorologyConstants.StandardReferencePressureHPa / pressureHPa, pressureExponent)
             * Math.Exp(moistureExponent);
     }
 
@@ -711,8 +712,8 @@ public static class MeterologyCalculator
         double equivalentPotentialTemperatureK
     )
     {
-        double lowerBoundCelsius = MeterologyConstants.WetBulbPotentialTemperatureMinimumC;
-        double upperBoundCelsius = MeterologyConstants.WetBulbPotentialTemperatureMaximumC;
+        double lowerBoundCelsius = MeteorologyConstants.WetBulbPotentialTemperatureMinimumC;
+        double upperBoundCelsius = MeteorologyConstants.WetBulbPotentialTemperatureMaximumC;
         double lowerBoundEquivalentPotentialTemperatureK = CalculateSaturatedEquivalentPotentialTemperatureK(
             lowerBoundCelsius
         );
@@ -730,7 +731,7 @@ public static class MeterologyCalculator
 
         for (
             int iterationIndex = 0;
-            iterationIndex < MeterologyConstants.WetBulbPotentialTemperatureSolverIterations;
+            iterationIndex < MeteorologyConstants.WetBulbPotentialTemperatureSolverIterations;
             iterationIndex++
         )
         {
@@ -749,15 +750,15 @@ public static class MeterologyCalculator
             }
         }
 
-        return ((lowerBoundCelsius + upperBoundCelsius) / 2.0) + MeterologyConstants.KelvinOffsetCelsius;
+        return ((lowerBoundCelsius + upperBoundCelsius) / 2.0) + MeteorologyConstants.KelvinOffsetCelsius;
     }
 
     private static double CalculateSaturatedEquivalentPotentialTemperatureK(double saturationTemperatureC)
     {
-        double saturationPressureHPa = MeterologyConstants.StandardReferencePressureHPa;
+        double saturationPressureHPa = MeteorologyConstants.StandardReferencePressureHPa;
         double saturationVaporPressureHPa = CalculateSaturationVaporPressureOverLiquidHPa(saturationTemperatureC);
         double saturationMixingRatioKgKg = CalculateMixingRatioKgKg(saturationVaporPressureHPa, saturationPressureHPa);
-        double saturationTemperatureKelvin = saturationTemperatureC + MeterologyConstants.KelvinOffsetCelsius;
+        double saturationTemperatureKelvin = saturationTemperatureC + MeteorologyConstants.KelvinOffsetCelsius;
 
         return CalculateEquivalentPotentialTemperatureKelvin(
             saturationTemperatureKelvin,
@@ -776,52 +777,53 @@ public static class MeterologyCalculator
         double clampedRelativeHumidityPercent = Math.Clamp(
             relativeHumidityPercent,
             0.0,
-            MeterologyConstants.PercentScale
+            MeteorologyConstants.PercentScale
         );
-        double humidityOffsetPercent = clampedRelativeHumidityPercent - MeterologyConstants.IdealComfortHumidityPercent;
+        double humidityOffsetPercent =
+            clampedRelativeHumidityPercent - MeteorologyConstants.IdealComfortHumidityPercent;
         double humidityScoreRatio =
             humidityOffsetPercent > 0.0
                 ? (
                     (
-                        MeterologyConstants.PercentScale
-                        - MeterologyConstants.IdealComfortHumidityPercent
+                        MeteorologyConstants.PercentScale
+                        - MeteorologyConstants.IdealComfortHumidityPercent
                         - humidityOffsetPercent
-                    ) / (MeterologyConstants.PercentScale - MeterologyConstants.IdealComfortHumidityPercent)
+                    ) / (MeteorologyConstants.PercentScale - MeteorologyConstants.IdealComfortHumidityPercent)
                 )
                 : (
-                    (MeterologyConstants.IdealComfortHumidityPercent + humidityOffsetPercent)
-                    / MeterologyConstants.IdealComfortHumidityPercent
+                    (MeteorologyConstants.IdealComfortHumidityPercent + humidityOffsetPercent)
+                    / MeteorologyConstants.IdealComfortHumidityPercent
                 );
         double weightedHumidityScorePercent =
             Math.Clamp(humidityScoreRatio, 0.0, 1.0)
-            * MeterologyConstants.HumidityScoreWeight
-            * MeterologyConstants.PercentScale;
+            * MeteorologyConstants.HumidityScoreWeight
+            * MeteorologyConstants.PercentScale;
         double weightedGasScorePercent =
             Math.Clamp(gasResistanceOhms / gasBaselineOhms, 0.0, 1.0)
-            * MeterologyConstants.GasScoreWeight
-            * MeterologyConstants.PercentScale;
+            * MeteorologyConstants.GasScoreWeight
+            * MeteorologyConstants.PercentScale;
 
         return Math.Clamp(
             weightedHumidityScorePercent + weightedGasScorePercent,
             0.0,
-            MeterologyConstants.PercentScale
+            MeteorologyConstants.PercentScale
         );
     }
 
     private static double? CalculateWetBulbTemperatureC(double temperatureC, double relativeHumidityPercent) =>
         temperatureC
             * Math.Atan(
-                MeterologyConstants.WetBulbArcTangentScale
-                    * Math.Sqrt(relativeHumidityPercent + MeterologyConstants.WetBulbSqrtHumidityOffset)
+                MeteorologyConstants.WetBulbArcTangentScale
+                    * Math.Sqrt(relativeHumidityPercent + MeteorologyConstants.WetBulbSqrtHumidityOffset)
             )
         + Math.Atan(temperatureC + relativeHumidityPercent)
-        - Math.Atan(relativeHumidityPercent - MeterologyConstants.WetBulbHumidityShift)
+        - Math.Atan(relativeHumidityPercent - MeteorologyConstants.WetBulbHumidityShift)
         + (
-            MeterologyConstants.WetBulbPowerScale
-            * Math.Pow(relativeHumidityPercent, MeterologyConstants.WetBulbPowerExponent)
-            * Math.Atan(MeterologyConstants.WetBulbHumidityArcTangentScale * relativeHumidityPercent)
+            MeteorologyConstants.WetBulbPowerScale
+            * Math.Pow(relativeHumidityPercent, MeteorologyConstants.WetBulbPowerExponent)
+            * Math.Atan(MeteorologyConstants.WetBulbHumidityArcTangentScale * relativeHumidityPercent)
         )
-        - MeterologyConstants.WetBulbOffsetCelsius;
+        - MeteorologyConstants.WetBulbOffsetCelsius;
 
     private static double? CalculateHeatIndexC(double temperatureC, double relativeHumidityPercent)
     {
@@ -830,41 +832,41 @@ public static class MeterologyCalculator
             0.5
             * (
                 temperatureF
-                + MeterologyConstants.HeatIndexSimpleBaseline
+                + MeteorologyConstants.HeatIndexSimpleBaseline
                 + (
-                    (temperatureF - MeterologyConstants.HeatIndexSimpleTemperatureOffsetF)
-                    * MeterologyConstants.HeatIndexSimpleTemperatureScale
+                    (temperatureF - MeteorologyConstants.HeatIndexSimpleTemperatureOffsetF)
+                    * MeteorologyConstants.HeatIndexSimpleTemperatureScale
                 )
-                + (relativeHumidityPercent * MeterologyConstants.HeatIndexSimpleHumidityScale)
+                + (relativeHumidityPercent * MeteorologyConstants.HeatIndexSimpleHumidityScale)
             );
         double averagedSimpleHeatIndexF = (simpleHeatIndexF + temperatureF) / 2.0;
 
-        if (averagedSimpleHeatIndexF < MeterologyConstants.HeatIndexFullRegressionMinimumF)
+        if (averagedSimpleHeatIndexF < MeteorologyConstants.HeatIndexFullRegressionMinimumF)
         {
             return ConvertFahrenheitToCelsius(averagedSimpleHeatIndexF);
         }
 
         double heatIndexF =
-            MeterologyConstants.HeatIndexRothfuszCoefficient0
-            + (MeterologyConstants.HeatIndexRothfuszCoefficient1 * temperatureF)
-            + (MeterologyConstants.HeatIndexRothfuszCoefficient2 * relativeHumidityPercent)
-            + (MeterologyConstants.HeatIndexRothfuszCoefficient3 * temperatureF * relativeHumidityPercent)
-            + (MeterologyConstants.HeatIndexRothfuszCoefficient4 * temperatureF * temperatureF)
-            + (MeterologyConstants.HeatIndexRothfuszCoefficient5 * relativeHumidityPercent * relativeHumidityPercent)
+            MeteorologyConstants.HeatIndexRothfuszCoefficient0
+            + (MeteorologyConstants.HeatIndexRothfuszCoefficient1 * temperatureF)
+            + (MeteorologyConstants.HeatIndexRothfuszCoefficient2 * relativeHumidityPercent)
+            + (MeteorologyConstants.HeatIndexRothfuszCoefficient3 * temperatureF * relativeHumidityPercent)
+            + (MeteorologyConstants.HeatIndexRothfuszCoefficient4 * temperatureF * temperatureF)
+            + (MeteorologyConstants.HeatIndexRothfuszCoefficient5 * relativeHumidityPercent * relativeHumidityPercent)
             + (
-                MeterologyConstants.HeatIndexRothfuszCoefficient6
+                MeteorologyConstants.HeatIndexRothfuszCoefficient6
                 * temperatureF
                 * temperatureF
                 * relativeHumidityPercent
             )
             + (
-                MeterologyConstants.HeatIndexRothfuszCoefficient7
+                MeteorologyConstants.HeatIndexRothfuszCoefficient7
                 * temperatureF
                 * relativeHumidityPercent
                 * relativeHumidityPercent
             )
             + (
-                MeterologyConstants.HeatIndexRothfuszCoefficient8
+                MeteorologyConstants.HeatIndexRothfuszCoefficient8
                 * temperatureF
                 * temperatureF
                 * relativeHumidityPercent
@@ -872,34 +874,34 @@ public static class MeterologyCalculator
             );
 
         if (
-            relativeHumidityPercent < MeterologyConstants.HeatIndexLowHumidityThresholdPercent
+            relativeHumidityPercent < MeteorologyConstants.HeatIndexLowHumidityThresholdPercent
             && temperatureF
-                is >= MeterologyConstants.HeatIndexFullRegressionMinimumF
-                    and <= MeterologyConstants.HeatIndexLowHumidityMaximumF
+                is >= MeteorologyConstants.HeatIndexFullRegressionMinimumF
+                    and <= MeteorologyConstants.HeatIndexLowHumidityMaximumF
         )
         {
             double lowHumidityAdjustment =
-                (MeterologyConstants.HeatIndexLowHumidityThresholdPercent - relativeHumidityPercent)
+                (MeteorologyConstants.HeatIndexLowHumidityThresholdPercent - relativeHumidityPercent)
                 / 4.0
                 * Math.Sqrt(
                     (
-                        MeterologyConstants.HeatIndexAdjustmentLowTemperatureRangeF
-                        - Math.Abs(temperatureF - MeterologyConstants.HeatIndexAdjustmentLowTemperaturePivotF)
-                    ) / MeterologyConstants.HeatIndexAdjustmentLowTemperatureRangeF
+                        MeteorologyConstants.HeatIndexAdjustmentLowTemperatureRangeF
+                        - Math.Abs(temperatureF - MeteorologyConstants.HeatIndexAdjustmentLowTemperaturePivotF)
+                    ) / MeteorologyConstants.HeatIndexAdjustmentLowTemperatureRangeF
                 );
             heatIndexF -= lowHumidityAdjustment;
         }
         else if (
-            relativeHumidityPercent > MeterologyConstants.HeatIndexHighHumidityThresholdPercent
+            relativeHumidityPercent > MeteorologyConstants.HeatIndexHighHumidityThresholdPercent
             && temperatureF
-                is >= MeterologyConstants.HeatIndexFullRegressionMinimumF
-                    and <= MeterologyConstants.HeatIndexHighHumidityMaximumF
+                is >= MeteorologyConstants.HeatIndexFullRegressionMinimumF
+                    and <= MeteorologyConstants.HeatIndexHighHumidityMaximumF
         )
         {
             double highHumidityAdjustment =
-                (relativeHumidityPercent - MeterologyConstants.HeatIndexHighHumidityThresholdPercent)
+                (relativeHumidityPercent - MeteorologyConstants.HeatIndexHighHumidityThresholdPercent)
                 / 10.0
-                * (MeterologyConstants.HeatIndexAdjustmentHighTemperaturePivotF - temperatureF)
+                * (MeteorologyConstants.HeatIndexAdjustmentHighTemperaturePivotF - temperatureF)
                 / 5.0;
             heatIndexF += highHumidityAdjustment;
         }
@@ -909,17 +911,18 @@ public static class MeterologyCalculator
 
     private static double CalculateHumidexC(double temperatureC, double dewPointC)
     {
-        double dewPointKelvin = dewPointC + MeterologyConstants.HumidexKelvinOffsetCelsius;
+        double dewPointKelvin = dewPointC + MeteorologyConstants.HumidexKelvinOffsetCelsius;
         double humidexVaporPressureHPa =
-            MeterologyConstants.HumidexBaseVaporPressureHPa
+            MeteorologyConstants.HumidexBaseVaporPressureHPa
             * Math.Exp(
-                MeterologyConstants.HumidexExponentFactorK
-                    * ((1.0 / MeterologyConstants.HumidexKelvinOffsetCelsius) - (1.0 / dewPointKelvin))
+                MeteorologyConstants.HumidexExponentFactorK
+                    * ((1.0 / MeteorologyConstants.HumidexKelvinOffsetCelsius) - (1.0 / dewPointKelvin))
             );
 
         return temperatureC
             + (
-                MeterologyConstants.HumidexCoefficient * (humidexVaporPressureHPa - MeterologyConstants.HumidexBaseline)
+                MeteorologyConstants.HumidexCoefficient
+                * (humidexVaporPressureHPa - MeteorologyConstants.HumidexBaseline)
             );
     }
 
@@ -930,26 +933,26 @@ public static class MeterologyCalculator
             return null;
         }
 
-        double logarithmicPressureRatio = Math.Log(pressureHPa.Value / MeterologyConstants.MagnusBaseVaporPressureHPa);
-        double denominator = MeterologyConstants.MagnusLiquidCoefficientA - logarithmicPressureRatio;
+        double logarithmicPressureRatio = Math.Log(pressureHPa.Value / MeteorologyConstants.MagnusBaseVaporPressureHPa);
+        double denominator = MeteorologyConstants.MagnusLiquidCoefficientA - logarithmicPressureRatio;
         return Math.Abs(denominator) < double.Epsilon
             ? null
-            : (MeterologyConstants.MagnusLiquidCoefficientB * logarithmicPressureRatio) / denominator;
+            : (MeteorologyConstants.MagnusLiquidCoefficientB * logarithmicPressureRatio) / denominator;
     }
 
     private static double CalculateDynamicViscosityForKelvinPaS(double temperatureKelvin) =>
-        MeterologyConstants.SutherlandReferenceDynamicViscosityPaS
-        * Math.Pow(temperatureKelvin / MeterologyConstants.SutherlandReferenceTemperatureK, 1.5)
+        MeteorologyConstants.SutherlandReferenceDynamicViscosityPaS
+        * Math.Pow(temperatureKelvin / MeteorologyConstants.SutherlandReferenceTemperatureK, 1.5)
         * (
-            (MeterologyConstants.SutherlandReferenceTemperatureK + MeterologyConstants.SutherlandConstantK)
-            / (temperatureKelvin + MeterologyConstants.SutherlandConstantK)
+            (MeteorologyConstants.SutherlandReferenceTemperatureK + MeteorologyConstants.SutherlandConstantK)
+            / (temperatureKelvin + MeteorologyConstants.SutherlandConstantK)
         );
 
     private static double CalculateThermalConductivityForKelvinWPerMK(double temperatureKelvin) =>
-        MeterologyConstants.ThermalConductivityReferenceWPerMK
+        MeteorologyConstants.ThermalConductivityReferenceWPerMK
         * Math.Pow(
-            temperatureKelvin / MeterologyConstants.ThermalConductivityReferenceTemperatureK,
-            MeterologyConstants.ThermalConductivityTemperatureExponent
+            temperatureKelvin / MeteorologyConstants.ThermalConductivityReferenceTemperatureK,
+            MeteorologyConstants.ThermalConductivityTemperatureExponent
         );
 
     private static double CalculateRadioRefractivityForKelvinN(
@@ -957,16 +960,16 @@ public static class MeterologyCalculator
         double actualVaporPressureHPa,
         double temperatureKelvin
     ) =>
-        (MeterologyConstants.RadioRefractivityDryAirCoefficient * pressureHPa / temperatureKelvin)
+        (MeteorologyConstants.RadioRefractivityDryAirCoefficient * pressureHPa / temperatureKelvin)
         + (
-            MeterologyConstants.RadioRefractivityWaterVaporCoefficient
+            MeteorologyConstants.RadioRefractivityWaterVaporCoefficient
             * actualVaporPressureHPa
             / (temperatureKelvin * temperatureKelvin)
         );
 
     private static double ConvertCelsiusToFahrenheit(double temperatureC) =>
-        (temperatureC * MeterologyConstants.FahrenheitScale) + MeterologyConstants.FahrenheitOffset;
+        (temperatureC * MeteorologyConstants.FahrenheitScale) + MeteorologyConstants.FahrenheitOffset;
 
     private static double ConvertFahrenheitToCelsius(double temperatureF) =>
-        (temperatureF - MeterologyConstants.FahrenheitOffset) * MeterologyConstants.CelsiusPerFahrenheitDegree;
+        (temperatureF - MeteorologyConstants.FahrenheitOffset) * MeteorologyConstants.CelsiusPerFahrenheitDegree;
 }

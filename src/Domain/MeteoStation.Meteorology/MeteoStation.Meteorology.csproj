@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <RootNamespace>MeteoStation.Meterology</RootNamespace>
+    <RootNamespace>MeteoStation.Meteorology</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>

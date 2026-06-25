@@ -1,6 +1,6 @@
-namespace MeteoStation.Meterology;
+namespace MeteoStation.Meteorology;
 
-public readonly record struct MeterologyInput(
+public readonly record struct MeteorologyInput(
     double? TemperatureC,
     double? RelativeHumidityPercent,
     double? PressureHPa,

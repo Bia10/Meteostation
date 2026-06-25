@@ -5,7 +5,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Core\MeteoStation.Abstractions\MeteoStation.Abstractions.csproj" />
     <ProjectReference Include="..\..\Config\MeteoStation.Configuration\MeteoStation.Configuration.csproj" />
-    <ProjectReference Include="..\..\Domain\MeteoStation.Meterology\MeteoStation.Meterology.csproj" />
+    <ProjectReference Include="..\..\Domain\MeteoStation.Meteorology\MeteoStation.Meteorology.csproj" />
   </ItemGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
