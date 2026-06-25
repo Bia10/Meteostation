@@ -309,7 +309,7 @@ public sealed class AdapterFleetService : BackgroundService, IAdapterFleetCoordi
                 MarkReconnectFailedIfPending(
                     adapterOptions.Serial,
                     GetAdapterHardwareStatus(adapterOptions.Serial).Message
-                        ?? "Adapter is connected, but no BME680 responded on 0x76 or 0x77."
+                        ?? $"Adapter is connected, but no BME680 responded on {Bme680Hardware.SupportedAddressListLabel}."
                 );
                 continue;
             }

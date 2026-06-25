@@ -29,7 +29,7 @@ public sealed class AdapterWorker : IAdapterWorker
     private readonly int _warmupSamples;
 
     private static readonly TimeSpan I2cBusSettleDelay = TimeSpan.FromMilliseconds(20);
-    private static readonly uint[] RecoveryI2cFrequencyKHz = [1_000, 400, 100];
+    private static readonly uint[] RecoveryI2cFrequencyKHz = I2cBusModes.RecoveryFrequenciesKHz;
 
     public uint ActiveI2cFrequencyKHz => _device.I2cBusFrequencyKbps;
 
@@ -58,7 +58,7 @@ public sealed class AdapterWorker : IAdapterWorker
         _sampleIndexes = new long[_sensors.Length];
         _consecutiveFailures = new int[_sensors.Length];
         int periodMs = options.PeriodMs ?? acquisition.DefaultPeriodMs;
-        _warmupSamples = Math.Max(1, acquisition.WarmupSeconds * 1000 / periodMs);
+        _warmupSamples = acquisition.WarmupSeconds <= 0 ? 0 : Math.Max(1, acquisition.WarmupSeconds * 1000 / periodMs);
     }
 
     public async Task RunAsync(CancellationToken cancellationToken)
@@ -83,8 +83,11 @@ public sealed class AdapterWorker : IAdapterWorker
         }
     }
 
-    private (bool Detected76, bool Detected77) ScanKnownSensorAddresses() =>
-        (_sensorFactory.TryDetect(_device, 0x76), _sensorFactory.TryDetect(_device, 0x77));
+    private KnownBme680SensorScan ScanKnownSensorAddresses() =>
+        new(
+            _sensorFactory.TryDetect(_device, Bme680Hardware.PrimaryI2cAddress),
+            _sensorFactory.TryDetect(_device, Bme680Hardware.SecondaryI2cAddress)
+        );
 
     private async ValueTask TryResetAdapterControllerBeforeScanAsync(CancellationToken cancellationToken)
     {
@@ -107,9 +110,9 @@ public sealed class AdapterWorker : IAdapterWorker
         }
     }
 
-    private void LogSensorScan((bool Detected76, bool Detected77) scan)
+    private void LogSensorScan(KnownBme680SensorScan scan)
     {
-        int detectedCount = (scan.Detected76 ? 1 : 0) + (scan.Detected77 ? 1 : 0);
+        int detectedCount = (scan.DetectedPrimary ? 1 : 0) + (scan.DetectedSecondary ? 1 : 0);
         if (detectedCount == 0)
         {
             _logger.ZLogWarning($"Scan found 0 sensors on adapter {_options.Serial}");
@@ -118,22 +121,26 @@ public sealed class AdapterWorker : IAdapterWorker
 
         if (detectedCount == 1)
         {
-            byte address = scan.Detected76 ? (byte)0x76 : (byte)0x77;
-            _logger.ZLogInformation($"Scan found 1 sensor on adapter {_options.Serial} at address 0x{address:X2}");
+            byte address = scan.DetectedPrimary ? Bme680Hardware.PrimaryI2cAddress : Bme680Hardware.SecondaryI2cAddress;
+            _logger.ZLogInformation(
+                $"Scan found 1 sensor on adapter {_options.Serial} at address {Bme680Hardware.FormatHexAddress(address)}"
+            );
             return;
         }
 
-        _logger.ZLogInformation($"Scan found 2 sensors on adapter {_options.Serial} at addresses 0x76 and 0x77");
+        _logger.ZLogInformation(
+            $"Scan found 2 sensors on adapter {_options.Serial} at addresses {Bme680Hardware.SupportedAddressListLabel}"
+        );
     }
 
-    private void WarnForUnconfiguredDetectedSensors((bool Detected76, bool Detected77) scan)
+    private void WarnForUnconfiguredDetectedSensors(KnownBme680SensorScan scan)
     {
-        for (byte address = 0x76; address <= 0x77; address++)
+        foreach (byte address in Bme680Hardware.KnownI2cAddresses)
         {
             if (IsKnownAddressDetected(address, scan) && !IsSensorAddressConfigured(address))
             {
                 _logger.ZLogWarning(
-                    $"BME680 sensor detected at address 0x{address:X2} on adapter {_options.Serial} but it is not configured in appsettings.json"
+                    $"BME680 sensor detected at address {Bme680Hardware.FormatHexAddress(address)} on adapter {_options.Serial} but it is not configured in appsettings.json"
                 );
             }
         }
@@ -152,15 +159,12 @@ public sealed class AdapterWorker : IAdapterWorker
         return false;
     }
 
-    private bool IsKnownAddressDetected(byte address, (bool Detected76, bool Detected77) scan) =>
-        address == 0x76 ? scan.Detected76
-        : address == 0x77 ? scan.Detected77
+    private bool IsKnownAddressDetected(byte address, KnownBme680SensorScan scan) =>
+        address == Bme680Hardware.PrimaryI2cAddress ? scan.DetectedPrimary
+        : address == Bme680Hardware.SecondaryI2cAddress ? scan.DetectedSecondary
         : _sensorFactory.TryDetect(_device, address);
 
-    private async ValueTask InitializeSensorsAsync(
-        (bool Detected76, bool Detected77) scan,
-        CancellationToken cancellationToken
-    )
+    private async ValueTask InitializeSensorsAsync(KnownBme680SensorScan scan, CancellationToken cancellationToken)
     {
         for (int i = 0; i < _sensors.Length; i++)
         {
@@ -170,7 +174,7 @@ public sealed class AdapterWorker : IAdapterWorker
 
     private async ValueTask InitializeSensorAsync(
         int index,
-        (bool Detected76, bool Detected77) scan,
+        KnownBme680SensorScan scan,
         CancellationToken cancellationToken
     )
     {
@@ -539,7 +543,7 @@ public sealed class AdapterWorker : IAdapterWorker
     )
     {
         long sampleIndex = ++_sampleIndexes[index];
-        bool isWarmup = sampleIndex <= _warmupSamples;
+        bool isWarmup = _warmupSamples > 0 && sampleIndex <= _warmupSamples;
         await _pipeline.ProcessAsync(sensor.Endpoint, raw, sampleIndex, isWarmup, cancellationToken);
         TagList tags = default;
         tags.Add("station_id", sensor.Endpoint.StationId);
@@ -687,4 +691,6 @@ public sealed class AdapterWorker : IAdapterWorker
             throw new AggregateException("One or more adapter worker resources failed to dispose.", exceptions);
         }
     }
+
+    private readonly record struct KnownBme680SensorScan(bool DetectedPrimary, bool DetectedSecondary);
 }

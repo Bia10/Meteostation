@@ -11,7 +11,7 @@ public static class Bme680Detector
         try
         {
             using I2cDevice device = adapter.CreateI2cDevice(new I2cConnectionSettings(0, address));
-            return TryReadChipId(device, out byte chipId) && chipId == 0x61;
+            return TryReadChipId(device, out byte chipId) && chipId == Bme680Hardware.ExpectedChipId;
         }
         catch
         {
@@ -21,9 +21,9 @@ public static class Bme680Detector
 
     public static bool TryReadChipId(I2cDevice device, out byte chipId)
     {
-        chipId = 0x00;
+        chipId = default;
 
-        ReadOnlySpan<byte> register = [0xD0];
+        ReadOnlySpan<byte> register = [Bme680Hardware.ChipIdRegisterAddress];
         Span<byte> response = stackalloc byte[1];
 
         device.WriteRead(register, response);

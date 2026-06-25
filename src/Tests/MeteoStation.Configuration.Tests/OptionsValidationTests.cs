@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using MeteoStation.Abstractions.Hardware;
 using MeteoStation.Configuration;
 using Microsoft.Extensions.Options;
 
@@ -8,19 +9,24 @@ namespace MeteoStation.Configuration.Tests;
 public class OptionsValidationTests
 {
     [Test]
-    public async Task TryParseI2cAddress_ShouldTrimDecimalAndHexValues()
+    public async Task TryParseI2cAddress_ShouldTrimDecimalAndHexValues(CancellationToken cancellationToken)
     {
-        bool parsedHex = OptionsValidation.TryParseI2cAddress("  0x76  ", out byte hexAddress);
+        bool parsedHex = OptionsValidation.TryParseI2cAddress(
+            $"  {Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress)}  ",
+            out byte hexAddress
+        );
         bool parsedDecimal = OptionsValidation.TryParseI2cAddress(" 119 ", out byte decimalAddress);
 
         await Assert.That(parsedHex).IsTrue();
-        await Assert.That(hexAddress).IsEqualTo((byte)0x76);
+        await Assert.That(hexAddress).IsEqualTo(Bme680Hardware.PrimaryI2cAddress);
         await Assert.That(parsedDecimal).IsTrue();
-        await Assert.That(decimalAddress).IsEqualTo((byte)0x77);
+        await Assert.That(decimalAddress).IsEqualTo(Bme680Hardware.SecondaryI2cAddress);
     }
 
     [Test]
-    public async Task RuntimeSettingsApplyTo_ShouldUseLastMatchingAdapterRuntimeSettings()
+    public async Task RuntimeSettingsApplyTo_ShouldUseLastMatchingAdapterRuntimeSettings(
+        CancellationToken cancellationToken
+    )
     {
         var runtimeSettings = new MeteoStationRuntimeSettings
         {
@@ -68,7 +74,9 @@ public class OptionsValidationTests
     }
 
     [Test]
-    public async Task RuntimeSettingsApplyTo_ShouldIncludeRuntimeAdapters_WhenStartupAdaptersAreEmptyAndAutoDiscoveryIsEnabled()
+    public async Task RuntimeSettingsApplyTo_ShouldIncludeRuntimeAdapters_WhenStartupAdaptersAreEmptyAndAutoDiscoveryIsEnabled(
+        CancellationToken cancellationToken
+    )
     {
         var runtimeSettings = new MeteoStationRuntimeSettings
         {
@@ -103,7 +111,7 @@ public class OptionsValidationTests
     }
 
     [Test]
-    public async Task OptionsValidator_ShouldFail_WhenNoAdaptersConfigured()
+    public async Task OptionsValidator_ShouldFail_WhenNoAdaptersConfigured(CancellationToken cancellationToken)
     {
         // Arrange
         var options = new MeteoStationOptions
@@ -124,7 +132,9 @@ public class OptionsValidationTests
     }
 
     [Test]
-    public async Task OptionsValidator_ShouldSucceed_WhenNoAdaptersConfiguredAndAutoDiscoveryIsEnabled()
+    public async Task OptionsValidator_ShouldSucceed_WhenNoAdaptersConfiguredAndAutoDiscoveryIsEnabled(
+        CancellationToken cancellationToken
+    )
     {
         var options = new MeteoStationOptions { Adapters = Array.Empty<AdapterOptions>() };
         var validator = new MeteoStationOptionsValidator();
@@ -135,7 +145,9 @@ public class OptionsValidationTests
     }
 
     [Test]
-    public async Task OptionsValidator_ShouldSucceed_WhenAdapterNameIsBlankAndAutoDiscoveryIsEnabled()
+    public async Task OptionsValidator_ShouldSucceed_WhenAdapterNameIsBlankAndAutoDiscoveryIsEnabled(
+        CancellationToken cancellationToken
+    )
     {
         var options = new MeteoStationOptions
         {
@@ -150,7 +162,7 @@ public class OptionsValidationTests
                         new SensorOptions
                         {
                             StationId = "s1",
-                            Address = "0x76",
+                            Address = Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress),
                             Location = "BME680 Primary",
                             ElevationM = 150.0,
                         },
@@ -166,7 +178,9 @@ public class OptionsValidationTests
     }
 
     [Test]
-    public async Task OptionsValidator_ShouldSucceed_WhenSensorIdentityIsBlankAndAutoDiscoveryIsEnabled()
+    public async Task OptionsValidator_ShouldSucceed_WhenSensorIdentityIsBlankAndAutoDiscoveryIsEnabled(
+        CancellationToken cancellationToken
+    )
     {
         var options = new MeteoStationOptions
         {
@@ -181,7 +195,7 @@ public class OptionsValidationTests
                         new SensorOptions
                         {
                             StationId = string.Empty,
-                            Address = "0x76",
+                            Address = Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress),
                             ElevationM = 150.0,
                         },
                     ],
@@ -196,7 +210,7 @@ public class OptionsValidationTests
     }
 
     [Test]
-    public async Task OptionsValidator_ShouldFail_WhenAdapterHasNoSerial()
+    public async Task OptionsValidator_ShouldFail_WhenAdapterHasNoSerial(CancellationToken cancellationToken)
     {
         // Arrange
         var options = new MeteoStationOptions
@@ -212,7 +226,7 @@ public class OptionsValidationTests
                         new SensorOptions
                         {
                             StationId = "s1",
-                            Address = "0x76",
+                            Address = Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress),
                             Location = "loc",
                             ElevationM = 150.0,
                         },
@@ -231,7 +245,7 @@ public class OptionsValidationTests
     }
 
     [Test]
-    public async Task OptionsValidator_ShouldFail_WhenSensorHasUnsupportedAddress()
+    public async Task OptionsValidator_ShouldFail_WhenSensorHasUnsupportedAddress(CancellationToken cancellationToken)
     {
         // Arrange
         var options = new MeteoStationOptions
@@ -266,7 +280,7 @@ public class OptionsValidationTests
     }
 
     [Test]
-    public async Task OptionsValidator_ShouldFail_WhenSensorAddressIsMalformed()
+    public async Task OptionsValidator_ShouldFail_WhenSensorAddressIsMalformed(CancellationToken cancellationToken)
     {
         // Arrange
         var options = new MeteoStationOptions
@@ -301,7 +315,7 @@ public class OptionsValidationTests
     }
 
     [Test]
-    public async Task OptionsValidator_ShouldFail_WhenAcquisitionPeriodIsOutOfRange()
+    public async Task OptionsValidator_ShouldFail_WhenAcquisitionPeriodIsOutOfRange(CancellationToken cancellationToken)
     {
         // Arrange
         var options = new MeteoStationOptions
@@ -318,7 +332,7 @@ public class OptionsValidationTests
                         new SensorOptions
                         {
                             StationId = "s1",
-                            Address = "0x76",
+                            Address = Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress),
                             Location = "loc",
                             ElevationM = 150.0,
                         },
@@ -335,11 +349,13 @@ public class OptionsValidationTests
         await Assert.That(result.Failed).IsTrue();
         await Assert
             .That(result.FailureMessage)
-            .Contains("Default acquisition period must be between 250 and 600000 ms.");
+            .Contains(
+                $"Default acquisition period must be between {MeteoStationOptionLimits.AcquisitionPeriodMs.Min} and {MeteoStationOptionLimits.AcquisitionPeriodMs.Max} ms."
+            );
     }
 
     [Test]
-    public async Task OptionsValidator_ShouldFail_WhenUiCadenceIsOutOfRange()
+    public async Task OptionsValidator_ShouldFail_WhenUiCadenceIsOutOfRange(CancellationToken cancellationToken)
     {
         var options = new MeteoStationOptions
         {
@@ -355,7 +371,7 @@ public class OptionsValidationTests
                         new SensorOptions
                         {
                             StationId = "s1",
-                            Address = "0x76",
+                            Address = Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress),
                             Location = "loc",
                             ElevationM = 150.0,
                         },
@@ -373,7 +389,7 @@ public class OptionsValidationTests
     }
 
     [Test]
-    public async Task OptionsValidator_ShouldSucceed_WhenConfigurationIsValid()
+    public async Task OptionsValidator_ShouldSucceed_WhenConfigurationIsValid(CancellationToken cancellationToken)
     {
         // Arrange
         var options = new MeteoStationOptions
@@ -389,14 +405,14 @@ public class OptionsValidationTests
                         new SensorOptions
                         {
                             StationId = "s1",
-                            Address = "0x76",
+                            Address = Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress),
                             Location = "loc",
                             ElevationM = 100.0,
                         },
                         new SensorOptions
                         {
                             StationId = "s2",
-                            Address = "0x77",
+                            Address = Bme680Hardware.FormatHexAddress(Bme680Hardware.SecondaryI2cAddress),
                             Location = "loc",
                             ElevationM = 200.0,
                         },
@@ -414,7 +430,7 @@ public class OptionsValidationTests
     }
 
     [Test]
-    public async Task OptionsValidator_ShouldFail_WhenSensorElevationIsOutOfRange()
+    public async Task OptionsValidator_ShouldFail_WhenSensorElevationIsOutOfRange(CancellationToken cancellationToken)
     {
         var options = new MeteoStationOptions
         {
@@ -429,7 +445,7 @@ public class OptionsValidationTests
                         new SensorOptions
                         {
                             StationId = "s1",
-                            Address = "0x76",
+                            Address = Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress),
                             Location = "loc",
                             ElevationM = 10_000.0,
                         },

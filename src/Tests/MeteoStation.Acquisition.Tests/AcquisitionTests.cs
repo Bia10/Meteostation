@@ -22,7 +22,7 @@ public class AcquisitionTests
 {
     private class FakeI2cDevice : I2cDevice
     {
-        public override I2cConnectionSettings ConnectionSettings => new(0, 0x76);
+        public override I2cConnectionSettings ConnectionSettings => new(0, Bme680Hardware.PrimaryI2cAddress);
 
         public override void Read(Span<byte> buffer) { }
 
@@ -34,9 +34,13 @@ public class AcquisitionTests
 
         public override void WriteRead(ReadOnlySpan<byte> writeBuffer, Span<byte> readBuffer)
         {
-            if (writeBuffer.Length > 0 && writeBuffer[0] == 0xD0 && readBuffer.Length > 0)
+            if (
+                writeBuffer.Length > 0
+                && writeBuffer[0] == Bme680Hardware.ChipIdRegisterAddress
+                && readBuffer.Length > 0
+            )
             {
-                readBuffer[0] = 0x61;
+                readBuffer[0] = Bme680Hardware.ExpectedChipId;
             }
         }
     }
@@ -321,7 +325,7 @@ public class AcquisitionTests
                 new SensorOptions
                 {
                     StationId = "station1",
-                    Address = "0x76",
+                    Address = Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress),
                     Location = "test",
                     ElevationM = 215.0,
                 },
@@ -372,6 +376,7 @@ public class AcquisitionTests
         await Assert.That(readingStore.Readings.Count).IsGreaterThan(0);
         await Assert.That(readingStore.Readings[0].Endpoint.StationId).IsEqualTo("station1");
         await Assert.That(readingStore.Readings[0].Endpoint.ElevationM).IsEqualTo(215.0);
+        await Assert.That(readingStore.Readings[0].IsWarmup).IsFalse();
     }
 
     [Test]
@@ -389,7 +394,7 @@ public class AcquisitionTests
                 new SensorOptions
                 {
                     StationId = "station1",
-                    Address = "0x76",
+                    Address = Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress),
                     Location = "test",
                     ElevationM = 215.0,
                 },
@@ -455,7 +460,7 @@ public class AcquisitionTests
                 new SensorOptions
                 {
                     StationId = "station1",
-                    Address = "0x76",
+                    Address = Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress),
                     Location = "test",
                     ElevationM = 215.0,
                 },
@@ -521,7 +526,7 @@ public class AcquisitionTests
                 new SensorOptions
                 {
                     StationId = "station1",
-                    Address = "0x76",
+                    Address = Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress),
                     Location = "test",
                     ElevationM = 215.0,
                 },
@@ -587,7 +592,7 @@ public class AcquisitionTests
                 new SensorOptions
                 {
                     StationId = "station1",
-                    Address = "0x76",
+                    Address = Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress),
                     Location = "test",
                     ElevationM = 215.0,
                 },
@@ -646,7 +651,7 @@ public class AcquisitionTests
             new FakeAdapterDevice { Serial = "FTA1", Description = "FT232H" }
         );
         var sensorFactory = new FakeSensorFactory();
-        sensorFactory.DetectedAddresses.Add(0x76);
+        sensorFactory.DetectedAddresses.Add(Bme680Hardware.PrimaryI2cAddress);
         var discovery = new AdapterAutoDiscovery(
             hardwareProvider,
             sensorFactory,
@@ -665,7 +670,9 @@ public class AcquisitionTests
         await Assert.That(effectiveOptions.Adapters[0].Name).IsEqualTo("FT232H FTA1");
         await Assert.That(effectiveOptions.Adapters[0].Serial).IsEqualTo("FTA1");
         await Assert.That(effectiveOptions.Adapters[0].Sensors).Count().IsEqualTo(1);
-        await Assert.That(effectiveOptions.Adapters[0].Sensors[0].Address).IsEqualTo("0x76");
+        await Assert
+            .That(effectiveOptions.Adapters[0].Sensors[0].Address)
+            .IsEqualTo(Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress));
         await Assert.That(effectiveOptions.Adapters[0].Sensors[0].StationId).IsEqualTo("auto-bme680-fta1-76");
     }
 
@@ -678,8 +685,8 @@ public class AcquisitionTests
             new FakeAdapterDevice { Serial = "FTA1", Description = "FT232H" }
         );
         var sensorFactory = new FakeSensorFactory();
-        sensorFactory.DetectedAddresses.Add(0x76);
-        sensorFactory.DetectedAddresses.Add(0x77);
+        sensorFactory.DetectedAddresses.Add(Bme680Hardware.PrimaryI2cAddress);
+        sensorFactory.DetectedAddresses.Add(Bme680Hardware.SecondaryI2cAddress);
         var discovery = new AdapterAutoDiscovery(
             hardwareProvider,
             sensorFactory,
@@ -698,7 +705,7 @@ public class AcquisitionTests
                         new SensorOptions
                         {
                             StationId = "primary",
-                            Address = "0x76",
+                            Address = Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress),
                             Location = "Desk",
                             ElevationM = 215.0,
                         },
@@ -720,7 +727,9 @@ public class AcquisitionTests
         await Assert.That(effectiveOptions.Adapters[0].Sensors[0].StationId).IsEqualTo("auto-bme680-fta1-76");
         await Assert.That(effectiveOptions.Adapters[0].Sensors[0].Location).IsEqualTo("BME680 Primary");
         await Assert.That(effectiveOptions.Adapters[0].Sensors[0].ElevationM).IsEqualTo(215.0);
-        await Assert.That(effectiveOptions.Adapters[0].Sensors[1].Address).IsEqualTo("0x77");
+        await Assert
+            .That(effectiveOptions.Adapters[0].Sensors[1].Address)
+            .IsEqualTo(Bme680Hardware.FormatHexAddress(Bme680Hardware.SecondaryI2cAddress));
         await Assert.That(effectiveOptions.Adapters[0].Sensors[1].StationId).IsEqualTo("auto-bme680-fta1-77");
     }
 
@@ -752,7 +761,7 @@ public class AcquisitionTests
         await Assert.That(effectiveOptions.Adapters[0].Sensors).Count().IsEqualTo(0);
         await Assert.That(hardwareStatus.IsPresent).IsTrue();
         await Assert.That(hardwareStatus.State).IsEqualTo("sensor-unavailable");
-        await Assert.That(hardwareStatus.Message).Contains("0x76 or 0x77");
+        await Assert.That(hardwareStatus.Message).Contains(Bme680Hardware.SupportedAddressListLabel);
     }
 
     [Test]
@@ -780,7 +789,7 @@ public class AcquisitionTests
                         new SensorOptions
                         {
                             StationId = "wired-bme680-01",
-                            Address = "0x76",
+                            Address = Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress),
                             Location = "Desk",
                             ElevationM = 215.0,
                         },

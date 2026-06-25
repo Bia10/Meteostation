@@ -14,7 +14,8 @@ public sealed class AdapterAutoDiscovery(
 )
 {
     private static readonly TimeSpan ControllerSettleDelay = TimeSpan.FromMilliseconds(20);
-    private const string NoResponsiveSensorMessage = "Adapter is connected, but no BME680 responded on 0x76 or 0x77.";
+    private static readonly string NoResponsiveSensorMessage =
+        $"Adapter is connected, but no BME680 responded on {Bme680Hardware.SupportedAddressListLabel}.";
 
     private readonly IAdapterHardwareProvider _hardwareProvider = hardwareProvider;
     private readonly IWeatherSensorFactory _sensorFactory = sensorFactory;
@@ -188,7 +189,9 @@ public sealed class AdapterAutoDiscovery(
             var sensors = CreateDiscoveredSensors(adapter, device.Serial);
             if (sensors.Length == 0)
             {
-                _logger.ZLogWarning($"Detected adapter {device.Serial}, but no BME680 responded on 0x76 or 0x77.");
+                _logger.ZLogWarning(
+                    $"Detected adapter {device.Serial}, but no BME680 responded on {Bme680Hardware.SupportedAddressListLabel}."
+                );
                 return new DiscoveredAdapterResult(
                     CreateAdapterOptions(adapterName, device.Serial, configuredAdapter, []),
                     new AdapterHardwareStatus(true, 0, "sensor-unavailable", NoResponsiveSensorMessage)
@@ -220,8 +223,8 @@ public sealed class AdapterAutoDiscovery(
 
     private SensorOptions[] CreateDiscoveredSensors(IAdapterDevice adapter, string serial)
     {
-        var sensors = new List<SensorOptions>(2);
-        for (byte address = 0x76; address <= 0x77; address++)
+        var sensors = new List<SensorOptions>(Bme680Hardware.KnownI2cAddresses.Length);
+        foreach (byte address in Bme680Hardware.KnownI2cAddresses)
         {
             if (!_sensorFactory.TryDetect(adapter, address))
             {
@@ -234,8 +237,8 @@ public sealed class AdapterAutoDiscovery(
                     StationId = CreateStationId(serial, address),
                     Location = BuildSensorLocation(address),
                     ElevationM = null,
-                    Kind = "BME680",
-                    Address = $"0x{address:X2}",
+                    Kind = Bme680Hardware.CanonicalKind,
+                    Address = Bme680Hardware.FormatHexAddress(address),
                 }
             );
         }
@@ -460,13 +463,7 @@ public sealed class AdapterAutoDiscovery(
     private static string CreateStationId(string serial, byte address) =>
         $"auto-bme680-{CreateSlug(serial)}-{address:x2}";
 
-    private static string BuildSensorLocation(byte address) =>
-        address switch
-        {
-            0x76 => "BME680 Primary",
-            0x77 => "BME680 Secondary",
-            _ => $"BME680 0x{address:X2}",
-        };
+    private static string BuildSensorLocation(byte address) => Bme680Hardware.FormatSensorLocation(address);
 
     private static string CreateSlug(string value)
     {
@@ -513,8 +510,8 @@ public sealed class AdapterAutoDiscovery(
             StationId = CreateStationId(serial, address),
             Location = BuildSensorLocation(address),
             ElevationM = configuredSensor?.ElevationM ?? discoveredSensor?.ElevationM,
-            Kind = "BME680",
-            Address = $"0x{address:X2}",
+            Kind = Bme680Hardware.CanonicalKind,
+            Address = Bme680Hardware.FormatHexAddress(address),
         };
 
     private readonly record struct DiscoveredAdapterResult(

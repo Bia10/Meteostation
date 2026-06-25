@@ -1,4 +1,5 @@
 using System.Globalization;
+using MeteoStation.Abstractions.Hardware;
 
 namespace MeteoStation.Configuration;
 
@@ -65,73 +66,87 @@ public static class OptionsValidation
             errors.Add("JSONL fallback path must be configured.");
         }
 
-        if (storage.RetentionDays is < 1 or > 36_500)
+        if (!IsWithin(storage.RetentionDays, MeteoStationOptionLimits.StorageRetentionDays))
         {
-            errors.Add("Storage retention days must be between 1 and 36500.");
+            errors.Add(FormatRangeError("Storage retention days", MeteoStationOptionLimits.StorageRetentionDays));
         }
     }
 
     private static void ValidateAcquisition(AcquisitionOptions acquisition, List<string> errors)
     {
-        if (acquisition.DefaultPeriodMs is < 250 or > 600_000)
+        if (!IsWithin(acquisition.DefaultPeriodMs, MeteoStationOptionLimits.AcquisitionPeriodMs))
         {
-            errors.Add("Default acquisition period must be between 250 and 600000 ms.");
+            errors.Add(
+                FormatRangeError("Default acquisition period", MeteoStationOptionLimits.AcquisitionPeriodMs, " ms")
+            );
         }
 
-        if (!IsSupportedI2cRate(acquisition.DefaultI2cFrequencyKHz))
+        if (!I2cBusModes.IsSupported(acquisition.DefaultI2cFrequencyKHz))
         {
-            errors.Add("Default I2C bus mode must be one of 100, 400, 1000, or 3400 kHz.");
+            errors.Add($"Default I2C bus mode must be {I2cBusModes.SupportedDisplayList}.");
         }
 
-        if (acquisition.WarmupSeconds is < 0 or > 3_600)
+        if (!IsWithin(acquisition.WarmupSeconds, MeteoStationOptionLimits.WarmupSeconds))
         {
-            errors.Add("Warmup seconds must be between 0 and 3600.");
+            errors.Add(FormatRangeError("Warmup seconds", MeteoStationOptionLimits.WarmupSeconds));
         }
 
-        if (acquisition.MaxConcurrentAdapters is < 1 or > 32)
+        if (!IsWithin(acquisition.MaxConcurrentAdapters, MeteoStationOptionLimits.MaxConcurrentAdapters))
         {
-            errors.Add("Max concurrent adapters must be between 1 and 32.");
+            errors.Add(FormatRangeError("Max concurrent adapters", MeteoStationOptionLimits.MaxConcurrentAdapters));
         }
 
-        if (acquisition.AdapterRetrySeconds is < 1 or > 3_600)
+        if (!IsWithin(acquisition.AdapterRetrySeconds, MeteoStationOptionLimits.AdapterRetrySeconds))
         {
-            errors.Add("Adapter retry seconds must be between 1 and 3600.");
+            errors.Add(FormatRangeError("Adapter retry seconds", MeteoStationOptionLimits.AdapterRetrySeconds));
         }
     }
 
     private static void ValidateRules(RuleOptions rules, List<string> errors)
     {
-        if (!double.IsFinite(rules.FrostWarningC) || rules.FrostWarningC is < -80.0 or > 80.0)
+        if (!IsWithin(rules.FrostWarningC, MeteoStationOptionLimits.FrostWarningC))
         {
-            errors.Add("Frost warning must be between -80 and 80 C.");
+            errors.Add(FormatRangeError("Frost warning", MeteoStationOptionLimits.FrostWarningC, " C"));
         }
 
-        if (!double.IsFinite(rules.HighHumidityPercent) || rules.HighHumidityPercent is < 0.0 or > 100.0)
+        if (!IsWithin(rules.HighHumidityPercent, MeteoStationOptionLimits.HighHumidityPercent))
         {
-            errors.Add("High humidity threshold must be between 0 and 100 percent.");
+            errors.Add(
+                FormatRangeError("High humidity threshold", MeteoStationOptionLimits.HighHumidityPercent, " percent")
+            );
         }
 
-        if (!double.IsFinite(rules.PressureDropHPaPerHour) || rules.PressureDropHPaPerHour is < -100.0 or > 0.0)
+        if (!IsWithin(rules.PressureDropHPaPerHour, MeteoStationOptionLimits.PressureDropHPaPerHour))
         {
-            errors.Add("Pressure drop threshold must be between -100 and 0 hPa per hour.");
+            errors.Add(
+                FormatRangeError(
+                    "Pressure drop threshold",
+                    MeteoStationOptionLimits.PressureDropHPaPerHour,
+                    " hPa per hour"
+                )
+            );
         }
 
-        if (rules.OfflineMultiplier is < 1 or > 100)
+        if (!IsWithin(rules.OfflineMultiplier, MeteoStationOptionLimits.OfflineMultiplier))
         {
-            errors.Add("Offline multiplier must be between 1 and 100.");
+            errors.Add(FormatRangeError("Offline multiplier", MeteoStationOptionLimits.OfflineMultiplier));
         }
     }
 
     private static void ValidateUi(UiOptions ui, List<string> errors)
     {
-        if (ui.StatusSnapshotSeconds is < 1 or > 3_600)
+        if (!IsWithin(ui.StatusSnapshotSeconds, MeteoStationOptionLimits.LiveUiCadenceSeconds))
         {
-            errors.Add("Live status cadence must be between 1 and 3600 seconds.");
+            errors.Add(
+                FormatRangeError("Live status cadence", MeteoStationOptionLimits.LiveUiCadenceSeconds, " seconds")
+            );
         }
 
-        if (ui.ChartSnapshotSeconds is < 1 or > 3_600)
+        if (!IsWithin(ui.ChartSnapshotSeconds, MeteoStationOptionLimits.LiveUiCadenceSeconds))
         {
-            errors.Add("Live chart cadence must be between 1 and 3600 seconds.");
+            errors.Add(
+                FormatRangeError("Live chart cadence", MeteoStationOptionLimits.LiveUiCadenceSeconds, " seconds")
+            );
         }
     }
 
@@ -149,22 +164,34 @@ public static class OptionsValidation
             errors.Add($"Adapter '{adapterLabel}' has no serial.");
         }
 
-        if (adapter.I2cFrequencyKHz is uint i2cFrequencyKHz && !IsSupportedI2cRate(i2cFrequencyKHz))
+        if (adapter.I2cFrequencyKHz is uint i2cFrequencyKHz && !I2cBusModes.IsSupported(i2cFrequencyKHz))
         {
-            errors.Add($"Adapter '{adapterLabel}' I2C bus mode must be one of 100, 400, 1000, or 3400 kHz.");
+            errors.Add($"Adapter '{adapterLabel}' I2C bus mode must be {I2cBusModes.SupportedDisplayList}.");
         }
 
-        if (adapter.PeriodMs is int periodMs && (periodMs < 250 || periodMs > 600_000))
+        if (adapter.PeriodMs is int periodMs && !IsWithin(periodMs, MeteoStationOptionLimits.AcquisitionPeriodMs))
         {
-            errors.Add($"Adapter '{adapterLabel}' period must be between 250 and 600000 ms.");
+            errors.Add(
+                FormatRangeError(
+                    $"Adapter '{adapterLabel}' period",
+                    MeteoStationOptionLimits.AcquisitionPeriodMs,
+                    " ms"
+                )
+            );
         }
 
-        if ((!autoDiscoverHardware && adapter.Sensors.Length is < 1) || adapter.Sensors.Length > 2)
+        if (
+            (
+                !autoDiscoverHardware
+                && adapter.Sensors.Length < MeteoStationOptionLimits.ConfiguredBme680SensorsPerAdapter.Min
+            )
+            || adapter.Sensors.Length > MeteoStationOptionLimits.ConfiguredBme680SensorsPerAdapter.Max
+        )
         {
             errors.Add($"Adapter '{adapterLabel}' must have one or two BME680 sensors.");
         }
 
-        var addresses = new SmallAddressSet();
+        var addresses = new Bme680AddressSet();
         foreach (var sensor in adapter.Sensors)
         {
             ValidateSensor(adapter, sensor, autoDiscoverHardware, ref addresses, errors);
@@ -175,7 +202,7 @@ public static class OptionsValidation
         AdapterOptions adapter,
         SensorOptions sensor,
         bool autoDiscoverHardware,
-        ref SmallAddressSet addresses,
+        ref Bme680AddressSet addresses,
         List<string> errors
     )
     {
@@ -185,12 +212,12 @@ public static class OptionsValidation
             errors.Add($"Adapter '{adapterLabel}' has a sensor with no station id.");
         }
 
-        if (!string.Equals(sensor.Kind, "BME680", StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(sensor.Kind, Bme680Hardware.CanonicalKind, StringComparison.OrdinalIgnoreCase))
         {
             errors.Add($"Sensor '{sensor.StationId}' uses unsupported kind '{sensor.Kind}'.");
         }
 
-        if (sensor.ElevationM is < -500 or > 9000)
+        if (sensor.ElevationM is double elevation && !IsWithin(elevation, MeteoStationOptionLimits.SensorElevationM))
         {
             errors.Add($"Sensor '{sensor.StationId}' uses unsupported elevation {sensor.ElevationM:0.##} m.");
         }
@@ -201,14 +228,18 @@ public static class OptionsValidation
             return;
         }
 
-        if (address is not (0x76 or 0x77))
+        if (!Bme680Hardware.IsKnownAddress(address))
         {
-            errors.Add($"Sensor '{sensor.StationId}' uses unsupported BME680 address 0x{address:X2}.");
+            errors.Add(
+                $"Sensor '{sensor.StationId}' uses unsupported BME680 address {Bme680Hardware.FormatHexAddress(address)}."
+            );
         }
 
         if (!addresses.Add(address))
         {
-            errors.Add($"Adapter '{adapterLabel}' has duplicate sensor address 0x{address:X2}.");
+            errors.Add(
+                $"Adapter '{adapterLabel}' has duplicate sensor address {Bme680Hardware.FormatHexAddress(address)}."
+            );
         }
     }
 
@@ -227,57 +258,48 @@ public static class OptionsValidation
         return "unnamed-adapter";
     }
 
-    private static bool IsSupportedI2cRate(uint rateKHz) => rateKHz is 100 or 400 or 1_000 or 3_400;
+    private static bool IsWithin(int value, IntOptionLimit limit) => value >= limit.Min && value <= limit.Max;
 
-    private struct SmallAddressSet
+    private static bool IsWithin(double value, DoubleOptionLimit limit) =>
+        double.IsFinite(value) && value >= limit.Min && value <= limit.Max;
+
+    private static string FormatRangeError(string label, IntOptionLimit limit, string unit = "") =>
+        string.Create(CultureInfo.InvariantCulture, $"{label} must be between {limit.Min} and {limit.Max}{unit}.");
+
+    private static string FormatRangeError(string label, DoubleOptionLimit limit, string unit = "") =>
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"{label} must be between {limit.Min:0.###} and {limit.Max:0.###}{unit}."
+        );
+
+    private struct Bme680AddressSet
     {
-        private ulong _bits0;
-        private ulong _bits1;
-        private ulong _bits2;
-        private ulong _bits3;
+        private bool _hasPrimary;
+        private bool _hasSecondary;
 
         public bool Add(byte address)
         {
-            ulong bit = 1UL << (address & 63);
-            if (address < 64)
+            if (address == Bme680Hardware.PrimaryI2cAddress)
             {
-                if ((_bits0 & bit) != 0)
-                {
-                    return false;
-                }
-
-                _bits0 |= bit;
-                return true;
+                return AddKnownAddress(ref _hasPrimary);
             }
 
-            if (address < 128)
+            if (address == Bme680Hardware.SecondaryI2cAddress)
             {
-                if ((_bits1 & bit) != 0)
-                {
-                    return false;
-                }
-
-                _bits1 |= bit;
-                return true;
+                return AddKnownAddress(ref _hasSecondary);
             }
 
-            if (address < 192)
-            {
-                if ((_bits2 & bit) != 0)
-                {
-                    return false;
-                }
+            return true;
+        }
 
-                _bits2 |= bit;
-                return true;
-            }
-
-            if ((_bits3 & bit) != 0)
+        private static bool AddKnownAddress(ref bool hasAddress)
+        {
+            if (hasAddress)
             {
                 return false;
             }
 
-            _bits3 |= bit;
+            hasAddress = true;
             return true;
         }
     }
