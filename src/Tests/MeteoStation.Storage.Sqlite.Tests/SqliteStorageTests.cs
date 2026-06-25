@@ -49,7 +49,7 @@ public sealed class SqliteStorageTests : IDisposable
             312.5,
             "serial123",
             "ft232h",
-            0x76,
+            Bme680Hardware.PrimaryI2cAddress,
             SensorKind.Bme680
         );
         var reading = new ProcessedWeatherReading(
@@ -142,7 +142,7 @@ public sealed class SqliteStorageTests : IDisposable
         var status = new SensorStatus(
             "station_a",
             "serial123",
-            0x76,
+            Bme680Hardware.PrimaryI2cAddress,
             DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow,
             null,
@@ -161,7 +161,7 @@ public sealed class SqliteStorageTests : IDisposable
             new SensorStatus(
                 "station_a",
                 "serial123",
-                0x76,
+                Bme680Hardware.PrimaryI2cAddress,
                 missingAt,
                 statuses[0].LastSuccessUtc,
                 missingAt,
@@ -184,7 +184,7 @@ public sealed class SqliteStorageTests : IDisposable
             new SensorStatus(
                 "station_a",
                 "serial123",
-                0x76,
+                Bme680Hardware.PrimaryI2cAddress,
                 missingAt.AddSeconds(1),
                 missingAt.AddSeconds(1),
                 null,
@@ -207,7 +207,7 @@ public sealed class SqliteStorageTests : IDisposable
             cancellationToken
         );
         await Assert.That(queriedFailures).Count().IsEqualTo(1);
-        await Assert.That(queriedFailures[0].I2cAddress).IsEqualTo((byte)0x76);
+        await Assert.That(queriedFailures[0].I2cAddress).IsEqualTo(Bme680Hardware.PrimaryI2cAddress);
     }
 
     [Test]
@@ -227,7 +227,7 @@ public sealed class SqliteStorageTests : IDisposable
                 new SensorStatus(
                     "station_a",
                     "serial123",
-                    0x76,
+                    Bme680Hardware.PrimaryI2cAddress,
                     observedAtUtc.AddSeconds(consecutiveFailures),
                     null,
                     observedAtUtc.AddSeconds(consecutiveFailures),
@@ -265,7 +265,7 @@ public sealed class SqliteStorageTests : IDisposable
                     new SensorStatus(
                         "station_a",
                         "serial123",
-                        0x76,
+                        Bme680Hardware.PrimaryI2cAddress,
                         observedAtUtc,
                         null,
                         observedAtUtc,
@@ -333,6 +333,16 @@ CREATE TABLE weather_readings (
         using var verificationConnection = _factory.CreateOpen();
         await Assert.That(HasColumn(verificationConnection, "weather_readings", "gas_score_percent")).IsTrue();
         await Assert.That(HasColumn(verificationConnection, "weather_readings", "elevation_m")).IsTrue();
+    }
+
+    [Test]
+    public async Task InitializeAsync_ShouldCreateAlertTimeIndex(CancellationToken cancellationToken)
+    {
+        await _initializer.InitializeAsync(cancellationToken);
+
+        using var connection = _factory.CreateOpen();
+
+        await Assert.That(HasIndex(connection, "ix_alert_events_time")).IsTrue();
     }
 
     [Test]
@@ -452,7 +462,7 @@ CREATE TABLE weather_readings (
             new SensorStatus(
                 "station_a",
                 "serial123",
-                0x76,
+                Bme680Hardware.PrimaryI2cAddress,
                 now,
                 now.AddMinutes(-1),
                 now,
@@ -502,7 +512,17 @@ CREATE TABLE weather_readings (
             cancellationToken
         );
         await statusStore.UpsertAsync(
-            new SensorStatus("station_a", "serial123", 0x76, null, null, null, null, 0, SensorState.Healthy),
+            new SensorStatus(
+                "station_a",
+                "serial123",
+                Bme680Hardware.PrimaryI2cAddress,
+                null,
+                null,
+                null,
+                null,
+                0,
+                SensorState.Healthy
+            ),
             cancellationToken
         );
 
@@ -576,14 +596,24 @@ CREATE TABLE weather_readings (
             cancellationToken
         );
         await statusStore.UpsertAsync(
-            new SensorStatus("old_station", "serial123", 0x76, old, old, old, "old failure", 1, SensorState.Degraded),
+            new SensorStatus(
+                "old_station",
+                "serial123",
+                Bme680Hardware.PrimaryI2cAddress,
+                old,
+                old,
+                old,
+                "old failure",
+                1,
+                SensorState.Degraded
+            ),
             cancellationToken
         );
         await statusStore.UpsertAsync(
             new SensorStatus(
                 "recent_station",
                 "serial123",
-                0x76,
+                Bme680Hardware.PrimaryI2cAddress,
                 recent,
                 recent,
                 recent,
@@ -640,7 +670,7 @@ CREATE TABLE weather_readings (
                             {
                                 StationId = "inside",
                                 Location = "lab",
-                                Address = "0x76",
+                                Address = Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress),
                             },
                         ],
                     },
@@ -863,7 +893,7 @@ CREATE TABLE weather_readings (
                             {
                                 StationId = "inside",
                                 Location = "lab",
-                                Address = "0x76",
+                                Address = Bme680Hardware.FormatHexAddress(Bme680Hardware.PrimaryI2cAddress),
                             },
                         ],
                     },
@@ -920,7 +950,15 @@ CREATE TABLE weather_readings (
 
     private static ProcessedWeatherReading CreateReading(string stationId, DateTimeOffset observedAt, int sampleIndex)
     {
-        var endpoint = new SensorEndpoint(stationId, "lab", null, "serial123", "ft232h", 0x76, SensorKind.Bme680);
+        var endpoint = new SensorEndpoint(
+            stationId,
+            "lab",
+            null,
+            "serial123",
+            "ft232h",
+            Bme680Hardware.PrimaryI2cAddress,
+            SensorKind.Bme680
+        );
 
         return new ProcessedWeatherReading(
             endpoint,
@@ -957,5 +995,15 @@ CREATE TABLE weather_readings (
         }
 
         return false;
+    }
+
+    private static bool HasIndex(CsSqlite.SqliteConnection connection, string indexName)
+    {
+        using var command = connection.CreateCommand(
+            "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = $name;"
+        );
+        command.Parameters.Add("$name", indexName);
+        using var reader = command.ExecuteReader();
+        return reader.Read();
     }
 }

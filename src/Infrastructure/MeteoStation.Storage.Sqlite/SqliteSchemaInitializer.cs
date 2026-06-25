@@ -169,6 +169,7 @@ CREATE TABLE IF NOT EXISTS alert_events (
     threshold REAL NULL
 );
 CREATE INDEX IF NOT EXISTS ix_alert_events_station_time ON alert_events(station_id, observed_at_utc);
+CREATE INDEX IF NOT EXISTS ix_alert_events_time ON alert_events(observed_at_utc);
 CREATE TABLE IF NOT EXISTS sensor_status (
     station_id TEXT PRIMARY KEY,
     adapter_serial TEXT NOT NULL,
