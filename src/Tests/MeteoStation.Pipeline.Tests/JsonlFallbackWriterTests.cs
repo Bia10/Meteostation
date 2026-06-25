@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Text.Json;
 using MeteoStation.Abstractions.Hardware;
 using MeteoStation.Abstractions.Telemetry;
@@ -73,7 +73,7 @@ public class JsonlFallbackWriterTests
                 quality: ReadingQuality.Warmup,
                 isWarmup: true,
                 readDurationMs: 9.1,
-                i2cAddress: 0x77
+                i2cAddress: Bme680Hardware.SecondaryI2cAddress
             );
 
             await writer.AppendAsync(firstReading, cancellationToken);
@@ -226,7 +226,7 @@ public class JsonlFallbackWriterTests
         double readDurationMs = 12.5,
         string adapterSerial = "serial123",
         string adapterName = "ft232h",
-        byte i2cAddress = 0x76,
+        byte i2cAddress = Bme680Hardware.PrimaryI2cAddress,
         SensorKind kind = SensorKind.Bme680
     ) =>
         new(

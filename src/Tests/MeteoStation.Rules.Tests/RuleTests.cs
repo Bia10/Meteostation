@@ -14,12 +14,20 @@ public class RuleTests
         new(new MeteoStationRuntimeSettings { Rules = rules });
 
     [Test]
-    public async Task FrostRule_ShouldTrigger_WhenTemperatureIsBelowThreshold()
+    public async Task FrostRule_ShouldTrigger_WhenTemperatureIsBelowThreshold(CancellationToken cancellationToken)
     {
         // Arrange
         var settings = CreateSettings(new RuleOptions { FrostWarningC = 2.0 });
         var rule = new FrostRule(settings);
-        var endpoint = new SensorEndpoint("station1", "loc", null, "123", "name", 0x76, SensorKind.Bme680);
+        var endpoint = new SensorEndpoint(
+            "station1",
+            "loc",
+            null,
+            "123",
+            "name",
+            Bme680Hardware.PrimaryI2cAddress,
+            SensorKind.Bme680
+        );
         var reading = new ProcessedWeatherReading(
             endpoint,
             DateTimeOffset.UtcNow,
@@ -48,12 +56,20 @@ public class RuleTests
     }
 
     [Test]
-    public async Task FrostRule_ShouldNotTrigger_WhenTemperatureIsAboveThreshold()
+    public async Task FrostRule_ShouldNotTrigger_WhenTemperatureIsAboveThreshold(CancellationToken cancellationToken)
     {
         // Arrange
         var settings = CreateSettings(new RuleOptions { FrostWarningC = 2.0 });
         var rule = new FrostRule(settings);
-        var endpoint = new SensorEndpoint("station1", "loc", null, "123", "name", 0x76, SensorKind.Bme680);
+        var endpoint = new SensorEndpoint(
+            "station1",
+            "loc",
+            null,
+            "123",
+            "name",
+            Bme680Hardware.PrimaryI2cAddress,
+            SensorKind.Bme680
+        );
         var reading = new ProcessedWeatherReading(
             endpoint,
             DateTimeOffset.UtcNow,
@@ -80,12 +96,20 @@ public class RuleTests
     }
 
     [Test]
-    public async Task HighHumidityRule_ShouldTrigger_WhenHumidityIsAboveThreshold()
+    public async Task HighHumidityRule_ShouldTrigger_WhenHumidityIsAboveThreshold(CancellationToken cancellationToken)
     {
         // Arrange
         var settings = CreateSettings(new RuleOptions { HighHumidityPercent = 80.0 });
         var rule = new HighHumidityRule(settings);
-        var endpoint = new SensorEndpoint("station1", "loc", null, "123", "name", 0x76, SensorKind.Bme680);
+        var endpoint = new SensorEndpoint(
+            "station1",
+            "loc",
+            null,
+            "123",
+            "name",
+            Bme680Hardware.PrimaryI2cAddress,
+            SensorKind.Bme680
+        );
         var reading = new ProcessedWeatherReading(
             endpoint,
             DateTimeOffset.UtcNow,
@@ -113,11 +137,19 @@ public class RuleTests
     }
 
     [Test]
-    public async Task FrostRule_ShouldUseLatestRuntimeSettings()
+    public async Task FrostRule_ShouldUseLatestRuntimeSettings(CancellationToken cancellationToken)
     {
         var settings = CreateSettings(new RuleOptions { FrostWarningC = 1.0 });
         var rule = new FrostRule(settings);
-        var endpoint = new SensorEndpoint("station1", "loc", null, "123", "name", 0x76, SensorKind.Bme680);
+        var endpoint = new SensorEndpoint(
+            "station1",
+            "loc",
+            null,
+            "123",
+            "name",
+            Bme680Hardware.PrimaryI2cAddress,
+            SensorKind.Bme680
+        );
         var reading = new ProcessedWeatherReading(
             endpoint,
             DateTimeOffset.UtcNow,
@@ -146,11 +178,19 @@ public class RuleTests
     }
 
     [Test]
-    public async Task SensorWarmupRule_ShouldTrigger_WhenSensorIsWarmingUp()
+    public async Task SensorWarmupRule_ShouldTrigger_WhenSensorIsWarmingUp(CancellationToken cancellationToken)
     {
         // Arrange
         var rule = new SensorWarmupRule();
-        var endpoint = new SensorEndpoint("station1", "loc", null, "123", "name", 0x76, SensorKind.Bme680);
+        var endpoint = new SensorEndpoint(
+            "station1",
+            "loc",
+            null,
+            "123",
+            "name",
+            Bme680Hardware.PrimaryI2cAddress,
+            SensorKind.Bme680
+        );
         var reading = new ProcessedWeatherReading(
             endpoint,
             DateTimeOffset.UtcNow,
