@@ -47,6 +47,7 @@ try
     builder.Services.AddMeteoStationAcquisition();
     builder.Services.AddMeteoStationObservability();
     builder.Services.AddSingleton<LiveFrameStreamRenderer>();
+    builder.Services.AddSingleton<EffectiveMeteoStationOptionsCache>();
     builder.Services.Configure<ForwardedHeadersOptions>(static options =>
     {
         options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;

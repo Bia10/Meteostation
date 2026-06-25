@@ -27,8 +27,7 @@ public static class LiveEndpoints
     }
 
     private static async Task RenderDashboardFrameAsync(
-        MeteoStationOptions startupOptions,
-        IMeteoStationSettings settings,
+        EffectiveMeteoStationOptionsCache effectiveOptions,
         IReadingStore readings,
         IStatusStore statuses,
         AdapterFleetService fleet,
@@ -37,7 +36,7 @@ public static class LiveEndpoints
         CancellationToken cancellationToken
     )
     {
-        var initialOptions = await GetEffectiveOptionsAsync(startupOptions, settings, fleet, cancellationToken);
+        var initialOptions = await effectiveOptions.GetAsync(cancellationToken);
         await renderer.RenderAsync(
             context,
             "Live dashboard",
@@ -45,12 +44,7 @@ public static class LiveEndpoints
             null,
             async (output, snapshotCancellationToken) =>
             {
-                var options = await GetEffectiveOptionsAsync(
-                    startupOptions,
-                    settings,
-                    fleet,
-                    snapshotCancellationToken
-                );
+                var options = await effectiveOptions.GetAsync(snapshotCancellationToken);
                 var model = await DashboardQuery.LoadAsync(
                     options,
                     readings,
@@ -65,8 +59,7 @@ public static class LiveEndpoints
     }
 
     private static async Task RenderStationsFrameAsync(
-        MeteoStationOptions startupOptions,
-        IMeteoStationSettings settings,
+        EffectiveMeteoStationOptionsCache effectiveOptions,
         IReadingStore readings,
         IStatusStore statuses,
         AdapterFleetService fleet,
@@ -75,7 +68,7 @@ public static class LiveEndpoints
         CancellationToken cancellationToken
     )
     {
-        var initialOptions = await GetEffectiveOptionsAsync(startupOptions, settings, fleet, cancellationToken);
+        var initialOptions = await effectiveOptions.GetAsync(cancellationToken);
         await renderer.RenderAsync(
             context,
             "Live station readings",
@@ -83,12 +76,7 @@ public static class LiveEndpoints
             null,
             async (output, snapshotCancellationToken) =>
             {
-                var options = await GetEffectiveOptionsAsync(
-                    startupOptions,
-                    settings,
-                    fleet,
-                    snapshotCancellationToken
-                );
+                var options = await effectiveOptions.GetAsync(snapshotCancellationToken);
                 var model = await DashboardQuery.LoadAsync(
                     options,
                     readings,
@@ -113,10 +101,8 @@ public static class LiveEndpoints
         string? yMin,
         string? yMax,
         string? tab,
-        MeteoStationOptions startupOptions,
-        IMeteoStationSettings settings,
+        EffectiveMeteoStationOptionsCache effectiveOptions,
         IReadingStore readings,
-        AdapterFleetService fleet,
         LiveFrameStreamRenderer renderer,
         HttpContext context,
         CancellationToken cancellationToken
@@ -130,7 +116,7 @@ public static class LiveEndpoints
         }
 
         string normalizedTab = NormalizeDetailTab(tab);
-        var options = await GetEffectiveOptionsAsync(startupOptions, settings, fleet, cancellationToken);
+        var options = await effectiveOptions.GetAsync(cancellationToken);
         int intervalSeconds =
             normalizedTab == StationDetailTabs.Charts
                 ? GetChartSnapshotIntervalSeconds(options)
@@ -177,10 +163,8 @@ public static class LiveEndpoints
         string? timeScale,
         string? yMin,
         string? yMax,
-        MeteoStationOptions startupOptions,
-        IMeteoStationSettings settings,
+        EffectiveMeteoStationOptionsCache effectiveOptions,
         IReadingStore readings,
-        AdapterFleetService fleet,
         LiveFrameStreamRenderer renderer,
         HttpContext context,
         CancellationToken cancellationToken
@@ -193,7 +177,7 @@ public static class LiveEndpoints
             return;
         }
 
-        var initialOptions = await GetEffectiveOptionsAsync(startupOptions, settings, fleet, cancellationToken);
+        var initialOptions = await effectiveOptions.GetAsync(cancellationToken);
         await renderer.RenderAsync(
             context,
             $"Live station {stationId}",
@@ -224,10 +208,8 @@ public static class LiveEndpoints
         string? timeScale,
         string? yMin,
         string? yMax,
-        MeteoStationOptions startupOptions,
-        IMeteoStationSettings settings,
+        EffectiveMeteoStationOptionsCache effectiveOptions,
         IReadingStore readings,
-        AdapterFleetService fleet,
         LiveFrameStreamRenderer renderer,
         HttpContext context,
         CancellationToken cancellationToken
@@ -240,7 +222,7 @@ public static class LiveEndpoints
             return;
         }
 
-        var initialOptions = await GetEffectiveOptionsAsync(startupOptions, settings, fleet, cancellationToken);
+        var initialOptions = await effectiveOptions.GetAsync(cancellationToken);
         await renderer.RenderAsync(
             context,
             $"Live charts for {stationId}",
@@ -302,44 +284,34 @@ public static class LiveEndpoints
         var selectedChart = StationChartCatalog.ResolveDefinition(metric);
         ChartScaleSelection chartScale = ChartScale.Normalize(scale, yMin, yMax);
         ChartTimeScaleSelection chartTimeScale = ChartTimeScale.Normalize(timeScale);
-        LiveStationChartView[] charts =
-        [
-            new(
-                selectedChart.Label,
-                selectedChart.Tone,
-                SvgChartRenderer.Render(
-                    selectedChart.Metric,
-                    rows,
-                    timeRange.Label,
-                    chartScale,
-                    from,
-                    to,
-                    displayTimeZone,
-                    chartTimeScale
-                )
-            ),
-        ];
+        var chart = new LiveStationChartView(
+            selectedChart.Label,
+            selectedChart.Tone,
+            SvgChartRenderer.Render(
+                selectedChart.Metric,
+                rows,
+                timeRange.Label,
+                chartScale,
+                from,
+                to,
+                displayTimeZone,
+                chartTimeScale
+            )
+        );
 
         return new LiveStationChartsView(
             stationId,
             timeRange.Label,
+            timeRange.Range,
+            timeRange.TimeAmount,
+            timeRange.TimeUnit,
+            selectedChart.Metric,
             chartScale.Mode,
             chartTimeScale.Mode,
             chartScale.Minimum,
             chartScale.Maximum,
-            charts
+            chart
         );
-    }
-
-    private static async ValueTask<MeteoStationOptions> GetEffectiveOptionsAsync(
-        MeteoStationOptions startupOptions,
-        IMeteoStationSettings settings,
-        AdapterFleetService fleet,
-        CancellationToken cancellationToken
-    )
-    {
-        await settings.InitializeAsync(cancellationToken);
-        return fleet.GetEffectiveOptions(settings.Current.ApplyTo(startupOptions));
     }
 
     private static async ValueTask RenderStationDetailSnapshotAsync(

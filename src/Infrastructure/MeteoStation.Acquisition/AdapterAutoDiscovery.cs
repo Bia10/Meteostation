@@ -23,6 +23,18 @@ public sealed class AdapterAutoDiscovery(
     private readonly Lock _stateLock = new();
     private AdapterOptions[] _cachedAdapters = [];
     private Dictionary<string, AdapterHardwareStatus> _cachedHardwareStatuses = new(StringComparer.OrdinalIgnoreCase);
+    private long _revision;
+
+    public long Revision
+    {
+        get
+        {
+            lock (_stateLock)
+            {
+                return _revision;
+            }
+        }
+    }
 
     public MeteoStationOptions ApplyCached(MeteoStationOptions options)
     {
@@ -66,10 +78,15 @@ public sealed class AdapterAutoDiscovery(
         {
             lock (_stateLock)
             {
+                bool hadCachedState = _cachedAdapters.Length != 0 || _cachedHardwareStatuses.Count != 0;
                 _cachedAdapters = [];
                 _cachedHardwareStatuses = new Dictionary<string, AdapterHardwareStatus>(
                     StringComparer.OrdinalIgnoreCase
                 );
+                if (hadCachedState)
+                {
+                    _revision++;
+                }
             }
 
             return options;
@@ -166,6 +183,7 @@ public sealed class AdapterAutoDiscovery(
         {
             _cachedAdapters = [.. refreshedAdapters];
             _cachedHardwareStatuses = refreshedHardwareStatuses;
+            _revision++;
         }
     }
 

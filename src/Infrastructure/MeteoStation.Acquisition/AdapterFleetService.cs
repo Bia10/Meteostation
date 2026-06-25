@@ -116,6 +116,8 @@ public sealed class AdapterFleetService : BackgroundService, IAdapterFleetCoordi
 
     public MeteoStationOptions GetEffectiveOptions(MeteoStationOptions options) => _autoDiscovery.ApplyCached(options);
 
+    public long EffectiveOptionsRevision => _autoDiscovery.Revision;
+
     public bool RequestAdapterReconnect(string serial)
     {
         if (string.IsNullOrWhiteSpace(serial))

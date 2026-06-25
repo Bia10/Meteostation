@@ -1916,6 +1916,7 @@ tbody tr:hover td {
 }
 
 .chart-scale-controls,
+.station-chart-card-controls,
 .chart-scale-form {
     display: flex;
     align-items: center;
@@ -2022,6 +2023,13 @@ tbody tr:hover td {
     max-width: 100%;
     aspect-ratio: 30 / 13;
     object-fit: contain;
+}
+
+.station-chart-card-controls {
+    justify-content: flex-end;
+    padding: 0.65rem 0.8rem 0.75rem 1rem;
+    border-top: 1px solid var(--card-border);
+    background: rgba(255, 255, 255, 0.025);
 }
 
 .metric-section-grid {
@@ -2478,7 +2486,7 @@ tbody tr:hover td {
 }
 
 .live-station-detail-frame.tab-charts {
-    height: 70rem;
+    height: 86rem;
 }
 
 .live-station-detail-frame.tab-atmosphere {

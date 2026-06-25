@@ -55,6 +55,57 @@ public class LiveFrameStreamRendererTests
     }
 
     [Test]
+    public async Task RenderAsync_ShouldFlushFrameStartBeforeInitialSnapshotCompletes(
+        CancellationToken cancellationToken
+    )
+    {
+        using var readingEvents = new WeatherReadingEventBus();
+        var renderer = CreateRenderer(readingEvents);
+        await using var responseBody = new ObservedWriteStream(
+            """<div class="live-snapshot-stream" aria-live="off">"""
+        );
+        using var requestAbort = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/live/test/frame";
+        context.RequestAborted = requestAbort.Token;
+        context.Response.Body = responseBody;
+        var snapshotStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSnapshot = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Task renderTask = renderer.RenderAsync(
+            context,
+            "Live test",
+            20,
+            null,
+            async (output, snapshotCancellationToken) =>
+            {
+                snapshotStarted.SetResult();
+                await releaseSnapshot.Task.WaitAsync(snapshotCancellationToken);
+                await WriteUtf8Async(
+                    output,
+                    """<div id="snapshot-body">Snapshot content</div>""",
+                    snapshotCancellationToken
+                );
+                requestAbort.CancelAfter(TimeSpan.FromMilliseconds(25));
+            },
+            renderOnReadingEvents: false
+        );
+
+        await snapshotStarted.Task.WaitAsync(TimeSpan.FromSeconds(1), cancellationToken);
+        await responseBody.MarkerWritten.WaitAsync(TimeSpan.FromSeconds(1), cancellationToken);
+
+        string htmlBeforeSnapshot = responseBody.GetText();
+        await Assert.That(htmlBeforeSnapshot).Contains("""<div class="live-snapshot-stream" aria-live="off">""");
+        await Assert.That(htmlBeforeSnapshot).DoesNotContain("""<div id="snapshot-body">Snapshot content</div>""");
+
+        releaseSnapshot.SetResult();
+        await renderTask.WaitAsync(cancellationToken);
+
+        string html = responseBody.GetText();
+        await Assert.That(html).Contains("""<div id="snapshot-body">Snapshot content</div>""");
+    }
+
+    [Test]
     public async Task RenderAsync_ShouldRequestImmediateRefresh_WhenDomBudgetCompletes(
         CancellationToken cancellationToken
     )
@@ -470,5 +521,107 @@ public class LiveFrameStreamRendererTests
     {
         byte[] bytes = Encoding.UTF8.GetBytes(value);
         return output.WriteAsync(bytes, cancellationToken);
+    }
+
+    private sealed class ObservedWriteStream(string marker) : Stream
+    {
+        private readonly MemoryStream _inner = new();
+        private readonly object _lock = new();
+        private readonly TaskCompletionSource _markerWritten = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task MarkerWritten => _markerWritten.Task;
+
+        public override bool CanRead => false;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _inner.Length;
+                }
+            }
+        }
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public string GetText()
+        {
+            lock (_lock)
+            {
+                return Encoding.UTF8.GetString(_inner.ToArray());
+            }
+        }
+
+        public override void Flush() { }
+
+        public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value)
+        {
+            lock (_lock)
+            {
+                _inner.SetLength(value);
+            }
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            lock (_lock)
+            {
+                _inner.Write(buffer, offset, count);
+                ObserveMarker();
+            }
+        }
+
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Write(buffer, offset, count);
+            return Task.CompletedTask;
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (_lock)
+            {
+                _inner.Write(buffer.Span);
+                ObserveMarker();
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+
+        private void ObserveMarker()
+        {
+            if (!_markerWritten.Task.IsCompleted && Encoding.UTF8.GetString(_inner.ToArray()).Contains(marker))
+            {
+                _markerWritten.SetResult();
+            }
+        }
     }
 }

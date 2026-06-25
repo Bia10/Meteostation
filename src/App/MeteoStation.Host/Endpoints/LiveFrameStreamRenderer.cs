@@ -39,6 +39,13 @@ internal sealed class LiveFrameStreamRenderer(
         {
             string refreshPath = BuildCurrentPath(context);
             await using var itemBuffer = new MemoryStream();
+
+            PrepareWidgetResponse(response);
+            await response.StartAsync(cancellationToken);
+            await WriteFrameStartAsync(response.Body, title, textGlowEnabled, cancellationToken);
+            await response.Body.FlushAsync(cancellationToken);
+
+            var streamLifetime = Stopwatch.StartNew();
             try
             {
                 await RenderStreamItemAsync(itemBuffer, 1, renderSnapshotAsync, cancellationToken);
@@ -46,25 +53,21 @@ internal sealed class LiveFrameStreamRenderer(
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogWarning(ex, "Initial live stream snapshot rendering failed. Requesting browser refresh.");
-                PrepareWidgetResponse(response);
-                await response.StartAsync(cancellationToken);
-                await WriteFrameStartAsync(response.Body, title, textGlowEnabled, cancellationToken);
                 await WriteFrameEndAsync(response.Body, refreshPath, cancellationToken);
                 return;
             }
 
             long firstItemBytes = itemBuffer.Length;
             long domBudgetBytes = CalculateDomRefreshBudgetBytes(firstItemBytes);
-            var streamLifetime = Stopwatch.StartNew();
 
-            PrepareWidgetResponse(response);
-            await response.StartAsync(cancellationToken);
-            await WriteFrameStartAsync(response.Body, title, textGlowEnabled, cancellationToken);
             itemBuffer.Position = 0;
             await itemBuffer.CopyToAsync(response.Body, cancellationToken);
             await response.Body.FlushAsync(cancellationToken);
 
             using var subscription = renderOnReadingEvents ? readingEvents.Subscribe() : null;
+            using var snapshotWaitCancellation = subscription is null
+                ? null
+                : new SnapshotWaitCancellation(cancellationToken);
             long accumulatedDomBytes = firstItemBytes;
             long snapshotIndex = 1;
             while (!cancellationToken.IsCancellationRequested)
@@ -86,6 +89,11 @@ internal sealed class LiveFrameStreamRenderer(
                     streamLifetime.Elapsed,
                     effectiveMaximumDomRefreshAge
                 );
+                if (snapshotWait <= TimeSpan.Zero)
+                {
+                    break;
+                }
+
                 if (subscription is null)
                 {
                     await Task.Delay(snapshotWait, cancellationToken);
@@ -96,6 +104,7 @@ internal sealed class LiveFrameStreamRenderer(
                         subscription.Reader,
                         snapshotWait,
                         shouldRenderOnReading,
+                        snapshotWaitCancellation!,
                         cancellationToken
                     );
                 }
@@ -171,34 +180,52 @@ internal sealed class LiveFrameStreamRenderer(
         CancellationToken cancellationToken
     )
     {
+        using var timeout = new SnapshotWaitCancellation(cancellationToken);
+        await WaitForNextSnapshotAsync(reader, interval, shouldRenderOnReading, timeout, cancellationToken);
+    }
+
+    private static async ValueTask WaitForNextSnapshotAsync(
+        ChannelReader<ProcessedWeatherReading> reader,
+        TimeSpan interval,
+        Func<ProcessedWeatherReading, bool>? shouldRenderOnReading,
+        SnapshotWaitCancellation timeout,
+        CancellationToken cancellationToken
+    )
+    {
         if (interval <= TimeSpan.Zero)
         {
             return;
         }
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(interval);
-        while (true)
+        CancellationToken waitToken = timeout.Start(interval);
+        try
         {
-            while (reader.TryRead(out var reading))
+            while (true)
             {
-                if (shouldRenderOnReading is null || shouldRenderOnReading(reading))
+                while (reader.TryRead(out var reading))
                 {
-                    return;
+                    if (shouldRenderOnReading is null || shouldRenderOnReading(reading))
+                    {
+                        return;
+                    }
                 }
-            }
 
-            try
-            {
-                if (!await reader.WaitToReadAsync(timeout.Token))
+                try
+                {
+                    if (!await reader.WaitToReadAsync(waitToken))
+                    {
+                        return;
+                    }
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
                     return;
                 }
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                return;
-            }
+        }
+        finally
+        {
+            timeout.Stop();
         }
     }
 
@@ -247,7 +274,7 @@ internal sealed class LiveFrameStreamRenderer(
                     <title>{{safeTitle}}</title>
                     <base target="_top">
                     <meta name="viewport" content="width=device-width, initial-scale=1">
-                    <link rel="stylesheet" href="/site.css?v=20260623-hypermedia-polish-2">
+                    <link rel="stylesheet" href="/site.css?v=20260625-chart-frame-height">
                     <style>
                     .live-snapshot-stream > .live-stream-item { display: block; }
                     @supports selector(.live-stream-item:has(~ .live-stream-item)) {
@@ -364,4 +391,73 @@ internal sealed class LiveFrameStreamRenderer(
 
     private static ValueTask WriteUtf8Async(Stream output, string value, CancellationToken cancellationToken) =>
         Utf8StreamWriter.WriteAsync(output, value, cancellationToken);
+
+    private sealed class SnapshotWaitCancellation : IDisposable
+    {
+        private readonly Lock _lock = new();
+        private readonly CancellationToken _requestCancellationToken;
+        private readonly CancellationTokenRegistration _requestCancellationRegistration;
+        private CancellationTokenSource? _source = new();
+
+        public SnapshotWaitCancellation(CancellationToken requestCancellationToken)
+        {
+            _requestCancellationToken = requestCancellationToken;
+            _requestCancellationRegistration = requestCancellationToken.Register(
+                static state => ((SnapshotWaitCancellation)state!).CancelFromRequest(),
+                this
+            );
+        }
+
+        public CancellationToken Start(TimeSpan interval)
+        {
+            lock (_lock)
+            {
+                var source = _source ?? throw new ObjectDisposedException(nameof(SnapshotWaitCancellation));
+                if (_requestCancellationToken.IsCancellationRequested)
+                {
+                    source.Cancel();
+                    return source.Token;
+                }
+
+                if (source.IsCancellationRequested && !source.TryReset())
+                {
+                    source.Dispose();
+                    source = new CancellationTokenSource();
+                    _source = source;
+                }
+
+                source.CancelAfter(interval);
+                return source.Token;
+            }
+        }
+
+        public void Stop()
+        {
+            lock (_lock)
+            {
+                if (_source is { IsCancellationRequested: false } source)
+                {
+                    source.CancelAfter(Timeout.InfiniteTimeSpan);
+                }
+            }
+        }
+
+        private void CancelFromRequest()
+        {
+            lock (_lock)
+            {
+                _source?.Cancel();
+            }
+        }
+
+        public void Dispose()
+        {
+            _requestCancellationRegistration.Dispose();
+            lock (_lock)
+            {
+                _source?.Dispose();
+                _source = null;
+            }
+        }
+    }
 }

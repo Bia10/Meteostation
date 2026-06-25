@@ -1,21 +1,74 @@
 @inherits RazorSlice<LiveStationChartsView>
 
+@{
+    var stationPath = $"/stations/{Uri.EscapeDataString(Model.StationId)}";
+    var timeAmountValue = Model.TimeAmount ?? string.Empty;
+    var timeUnitValue = Model.TimeUnit ?? "h";
+    var chartYMinValue = StationDetailLinkBuilder.FormatScaleInput(Model.ChartYMin);
+    var chartYMaxValue = StationDetailLinkBuilder.FormatScaleInput(Model.ChartYMax);
+    var chart = Model.Chart;
+}
+
 <section class="station-chart-grid live-snapshot" aria-label="Live charts for @Model.StationId">
-@if (Model.Charts.Length == 0)
-{
-    <p class="empty-state">No charts are available.</p>
-}
-else
-{
-    for (int chartIndex = 0; chartIndex < Model.Charts.Length; chartIndex++)
-    {
-        var chart = Model.Charts[chartIndex];
-        <figure class="station-chart-card chart-tone-@chart.Tone">
-            <figcaption>
-                <span>@chart.Title</span>
-            </figcaption>
-            @{ WriteLiteral(chart.Svg); }
-        </figure>
-    }
-}
+    <figure class="station-chart-card chart-tone-@chart.Tone">
+        <figcaption>
+            <span>@chart.Title</span>
+        </figcaption>
+        @{ WriteLiteral(chart.Svg); }
+        <section class="station-chart-card-controls" aria-label="Chart scale controls">
+            <form class="chart-scale-form" method="get" action="@stationPath" target="_top" aria-label="Custom time scale">
+                <span class="chart-axis-label">X Axis</span>
+                <input type="hidden" name="range" value="custom" />
+                <input type="hidden" name="metric" value="@Model.ChartMetric" />
+                <input type="hidden" name="scale" value="@Model.ChartScale" />
+                <input type="hidden" name="timeScale" value="@Model.ChartTimeScale" />
+                <input type="hidden" name="yMin" value="@chartYMinValue" />
+                <input type="hidden" name="yMax" value="@chartYMaxValue" />
+                <input type="hidden" name="tab" value="charts" />
+                <label class="chart-scale-input">
+                    <span>Time</span>
+                    <input type="number" name="timeAmount" value="@timeAmountValue" min="0.001" step="any" inputmode="decimal" />
+                </label>
+                <label class="chart-scale-input">
+                    <span>Unit</span>
+                    <select name="timeUnit">
+                        <option value="m" @Selected(timeUnitValue == "m")>Minutes</option>
+                        <option value="h" @Selected(timeUnitValue == "h")>Hours</option>
+                        <option value="d" @Selected(timeUnitValue == "d")>Days</option>
+                    </select>
+                </label>
+                <button class="@TimeScaleButtonClass(Model)" type="submit">Apply Time</button>
+            </form>
+
+            <form class="chart-scale-form" method="get" action="@stationPath" target="_top" aria-label="Custom value scale">
+                <span class="chart-axis-label">Y Axis</span>
+                <input type="hidden" name="range" value="@Model.RangeQuery" />
+                <input type="hidden" name="timeAmount" value="@timeAmountValue" />
+                <input type="hidden" name="timeUnit" value="@timeUnitValue" />
+                <input type="hidden" name="metric" value="@Model.ChartMetric" />
+                <input type="hidden" name="scale" value="custom" />
+                <input type="hidden" name="timeScale" value="@Model.ChartTimeScale" />
+                <input type="hidden" name="tab" value="charts" />
+                <label class="chart-scale-input">
+                    <span>Min</span>
+                    <input type="number" name="yMin" value="@chartYMinValue" step="any" inputmode="decimal" />
+                </label>
+                <label class="chart-scale-input">
+                    <span>Max</span>
+                    <input type="number" name="yMax" value="@chartYMaxValue" step="any" inputmode="decimal" />
+                </label>
+                <button class="@ValueScaleButtonClass(Model)" type="submit">Apply Y</button>
+            </form>
+        </section>
+    </figure>
 </section>
+
+@functions {
+    private static string Selected(bool selected) => selected ? "selected" : string.Empty;
+
+    private static string TimeScaleButtonClass(LiveStationChartsView view) =>
+        view.RangeQuery == "custom" ? "station-chip chart-scale-submit is-active" : "station-chip chart-scale-submit";
+
+    private static string ValueScaleButtonClass(LiveStationChartsView view) =>
+        view.ChartScale == "custom" ? "station-chip chart-scale-submit is-active" : "station-chip chart-scale-submit";
+}
