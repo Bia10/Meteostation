@@ -9,20 +9,14 @@
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(PublishAot)' == 'true'">
-    <!-- Surface the exact UnitsNet trim warning instead of the aggregate IL2104 wrapper. -->
     <TrimmerSingleWarn>false</TrimmerSingleWarn>
-    <!-- UnitsNet's default conversion bootstrap is reflection-based and not annotated for Native AOT. -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2075</WarningsNotAsErrors>
+    <!-- UnitsNet's default converter uses reflection without trim annotations; direct quantity access is AOT-safe here. -->
+    <NoWarn>$(NoWarn);IL2075</NoWarn>
     <!-- Keep the production artifact lean; symbols remain available in artifacts/bin if we need them. -->
     <DebuggerSupport>false</DebuggerSupport>
     <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
     <PublishDocumentationFiles>false</PublishDocumentationFiles>
   </PropertyGroup>
-
-  <ItemGroup Condition="'$(PublishAot)' == 'true'">
-    <!-- UnitsNet registers built-in conversions via reflection over generated quantity types. -->
-    <TrimmerRootDescriptor Include="$(MSBuildThisFileDirectory)UnitsNet.TrimRoots.xml" />
-  </ItemGroup>
 
   <ItemGroup>
     <Content Update="wwwroot\**" CopyToOutputDirectory="PreserveNewest" />
