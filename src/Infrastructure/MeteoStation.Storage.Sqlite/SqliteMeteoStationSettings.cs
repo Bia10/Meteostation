@@ -58,6 +58,7 @@ public sealed class SqliteMeteoStationSettings(
         _initializeLock.Wait();
         _initializeLock.Release();
         _initializeLock.Dispose();
+
         GC.SuppressFinalize(this);
     }
 
@@ -176,11 +177,12 @@ ON CONFLICT(key) DO UPDATE SET
             defaultAdapters.Length + (autoDiscoverHardware ? persistedAdapters.Length : 0)
         );
         var normalizedSerials = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var persistedAdaptersBySerial = CreatePersistedAdapterLookup(persistedAdapters);
 
         for (int adapterIndex = 0; adapterIndex < defaultAdapters.Length; adapterIndex++)
         {
             RuntimeAdapterSettings adapter = defaultAdapters[adapterIndex];
-            RuntimeAdapterSettings? persisted = FindPersistedAdapter(persistedAdapters, adapter.Serial);
+            persistedAdaptersBySerial.TryGetValue(adapter.Serial, out RuntimeAdapterSettings? persisted);
             normalizedAdapters.Add(
                 new RuntimeAdapterSettings
                 {
@@ -202,6 +204,26 @@ ON CONFLICT(key) DO UPDATE SET
         }
 
         return [.. normalizedAdapters];
+    }
+
+    private static Dictionary<string, RuntimeAdapterSettings> CreatePersistedAdapterLookup(
+        RuntimeAdapterSettings[] persistedAdapters
+    )
+    {
+        var adaptersBySerial = new Dictionary<string, RuntimeAdapterSettings>(
+            persistedAdapters.Length,
+            StringComparer.OrdinalIgnoreCase
+        );
+        for (int adapterIndex = 0; adapterIndex < persistedAdapters.Length; adapterIndex++)
+        {
+            var adapter = persistedAdapters[adapterIndex];
+            if (!string.IsNullOrWhiteSpace(adapter.Serial))
+            {
+                adaptersBySerial[adapter.Serial] = adapter;
+            }
+        }
+
+        return adaptersBySerial;
     }
 
     private static void AddPersistedDiscoveredAdapters(
@@ -234,25 +256,6 @@ ON CONFLICT(key) DO UPDATE SET
         {
             normalizedAdapters.Add(discoveredAdapters[adapterIndex]);
         }
-    }
-
-    private static RuntimeAdapterSettings? FindPersistedAdapter(RuntimeAdapterSettings[] adapters, string serial)
-    {
-        if (string.IsNullOrWhiteSpace(serial))
-        {
-            return null;
-        }
-
-        for (int adapterIndex = adapters.Length - 1; adapterIndex >= 0; adapterIndex--)
-        {
-            var adapter = adapters[adapterIndex];
-            if (string.Equals(adapter.Serial, serial, StringComparison.OrdinalIgnoreCase))
-            {
-                return adapter;
-            }
-        }
-
-        return null;
     }
 
     private MeteoStationRuntimeSettings LoadCore(CancellationToken cancellationToken)

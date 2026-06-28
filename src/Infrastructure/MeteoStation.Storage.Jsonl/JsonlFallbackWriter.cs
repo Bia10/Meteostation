@@ -56,6 +56,7 @@ public sealed class JsonlFallbackWriter(IOptions<StorageOptions> options, MeteoS
         _lock.Wait();
         _lock.Release();
         _lock.Dispose();
+
         GC.SuppressFinalize(this);
     }
 
