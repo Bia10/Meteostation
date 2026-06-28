@@ -11,7 +11,9 @@ internal static class ChartScale
     public const string Auto = "auto";
     public const string Custom = "custom";
 
-    public static StationChartScaleView[] ScaleViews { get; } = [new(Stable, "Stable"), new(Auto, "Auto")];
+    private static readonly StationChartScaleView[] ScaleViewDefinitions = [new(Stable, "Stable"), new(Auto, "Auto")];
+
+    public static IReadOnlyList<StationChartScaleView> ScaleViews { get; } = Array.AsReadOnly(ScaleViewDefinitions);
 
     public static ChartScaleSelection Normalize(string? scale, string? yMin, string? yMax)
     {

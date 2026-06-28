@@ -89,14 +89,15 @@ public static class StationDetailQuery
         if (normalizedTab == StationDetailTabs.Analytics)
         {
             analysisRows ??= SampleRows(rows, MaxAnalysisRows);
-            metricSummaries = StationDetailAnalytics.BuildMetricSummaries(analysisRows);
+            StationAnalyticsReading[] projectedRows = StationDetailAnalytics.ProjectReadings(analysisRows);
+            metricSummaries = StationDetailAnalytics.BuildMetricSummaries(projectedRows);
             signalAnalyses = StationDetailAnalytics.BuildSignalAnalyses(
-                SampleRows(analysisRows, MaxSignalAnalysisRows)
+                SampleRows(projectedRows, MaxSignalAnalysisRows)
             );
             metricRelationships = StationDetailAnalytics.BuildMetricRelationships(
-                SampleRows(analysisRows, MaxRelationshipRows)
+                SampleRows(projectedRows, MaxRelationshipRows)
             );
-            detectedEvents = StationDetailAnalytics.BuildDetectedEvents(analysisRows);
+            detectedEvents = StationDetailAnalytics.BuildDetectedEvents(projectedRows);
         }
 
         return new StationDetailView(
@@ -200,14 +201,14 @@ public static class StationDetailQuery
         return latestIndex;
     }
 
-    private static ProcessedWeatherReading[] SampleRows(ProcessedWeatherReading[] rows, int maxRows)
+    private static T[] SampleRows<T>(T[] rows, int maxRows)
     {
         if (rows.Length <= maxRows)
         {
             return rows;
         }
 
-        var sampledRows = new ProcessedWeatherReading[maxRows];
+        var sampledRows = new T[maxRows];
         double step = (double)(rows.Length - 1) / (maxRows - 1);
         for (int rowIndex = 0; rowIndex < sampledRows.Length; rowIndex++)
         {
@@ -269,7 +270,8 @@ public static class StationDetailQuery
     {
         MeteorologyState latestMeteorology = latestReading.CalculateMeteorology();
         double? seaLevelPressureHPa =
-            latestReading.Endpoint.ElevationM is not double elevationM
+            !latestReading.HasPressure
+            || latestReading.Endpoint.ElevationM is not double elevationM
             || latestMeteorology.VirtualTemperatureC is not double virtualTemperatureC
                 ? null
                 : MeteorologyCalculator.CalculateSeaLevelPressureHPa(

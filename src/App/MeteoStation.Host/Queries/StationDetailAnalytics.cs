@@ -5,9 +5,35 @@ using MeteoStation.Meteorology;
 
 namespace MeteoStation.Host.Queries;
 
+internal readonly record struct StationAnalyticsReading(
+    ProcessedWeatherReading Reading,
+    MeteorologyState Meteorology,
+    double? SeaLevelPressureHPa,
+    double? MoistStaticEnergyKJKg
+);
+
 internal static class StationDetailAnalytics
 {
-    internal static StationMetricSummaryView[] BuildMetricSummaries(ProcessedWeatherReading[] readings)
+    internal static StationAnalyticsReading[] ProjectReadings(ProcessedWeatherReading[] readings)
+    {
+        if (readings.Length == 0)
+        {
+            return [];
+        }
+
+        var projected = new StationAnalyticsReading[readings.Length];
+        for (int rowIndex = 0; rowIndex < readings.Length; rowIndex++)
+        {
+            projected[rowIndex] = ProjectReading(in readings[rowIndex]);
+        }
+
+        return projected;
+    }
+
+    internal static StationMetricSummaryView[] BuildMetricSummaries(ProcessedWeatherReading[] readings) =>
+        BuildMetricSummaries(ProjectReadings(readings));
+
+    internal static StationMetricSummaryView[] BuildMetricSummaries(StationAnalyticsReading[] readings)
     {
         int temperatureMetric = Slot(SummaryMetric.Temperature);
         int humidityMetric = Slot(SummaryMetric.Humidity);
@@ -37,28 +63,10 @@ internal static class StationDetailAnalytics
 
         for (int rowIndex = 0; rowIndex < readings.Length; rowIndex++)
         {
-            ref readonly ProcessedWeatherReading reading = ref readings[rowIndex];
+            StationAnalyticsReading analytics = readings[rowIndex];
+            ProcessedWeatherReading reading = analytics.Reading;
             DateTimeOffset observedAtUtc = reading.ObservedAtUtc;
-            MeteorologyState meteorology = reading.CalculateMeteorology();
-            double? seaLevelPressureHPa =
-                reading.Endpoint.ElevationM is not double elevationM
-                || meteorology.VirtualTemperatureC is not double virtualTemperatureC
-                    ? null
-                    : MeteorologyCalculator.CalculateSeaLevelPressureHPa(
-                        reading.PressureHPa,
-                        elevationM,
-                        virtualTemperatureC
-                    );
-            double? moistStaticEnergyKJKg =
-                reading.Endpoint.ElevationM is not double moistStaticEnergyElevationM
-                || !reading.HasTemperature
-                || meteorology.SpecificHumidityGKg is not double specificHumidityGKg
-                    ? null
-                    : MeteorologyCalculator.CalculateMoistStaticEnergyKJKg(
-                        reading.TemperatureC,
-                        specificHumidityGKg,
-                        moistStaticEnergyElevationM
-                    );
+            MeteorologyState meteorology = analytics.Meteorology;
 
             AddPoint(
                 pointLease.GetBuffer(temperatureMetric),
@@ -142,13 +150,13 @@ internal static class StationDetailAnalytics
                 pointLease.GetBuffer(seaLevelPressureMetric),
                 ref counts[seaLevelPressureMetric],
                 observedAtUtc,
-                seaLevelPressureHPa
+                analytics.SeaLevelPressureHPa
             );
             AddPoint(
                 pointLease.GetBuffer(moistStaticEnergyMetric),
                 ref counts[moistStaticEnergyMetric],
                 observedAtUtc,
-                moistStaticEnergyKJKg
+                analytics.MoistStaticEnergyKJKg
             );
             AddPoint(
                 pointLease.GetBuffer(radioRefractivityMetric),
@@ -290,7 +298,13 @@ internal static class StationDetailAnalytics
     internal static StationAirQualityAssessmentView BuildAirQualityAssessment(ProcessedWeatherReading[] readings) =>
         new(MeteorologyTimeSeriesAnalyzer.AssessAirQuality(CreateObservations(readings)));
 
-    internal static StationSignalAnalysisView[] BuildSignalAnalyses(ProcessedWeatherReading[] readings)
+    internal static StationAirQualityAssessmentView BuildAirQualityAssessment(StationAnalyticsReading[] readings) =>
+        new(MeteorologyTimeSeriesAnalyzer.AssessAirQuality(CreateObservations(readings)));
+
+    internal static StationSignalAnalysisView[] BuildSignalAnalyses(ProcessedWeatherReading[] readings) =>
+        BuildSignalAnalyses(ProjectReadings(readings));
+
+    internal static StationSignalAnalysisView[] BuildSignalAnalyses(StationAnalyticsReading[] readings)
     {
         int temperatureSignal = Slot(SignalMetric.Temperature);
         int humiditySignal = Slot(SignalMetric.Humidity);
@@ -305,9 +319,10 @@ internal static class StationDetailAnalytics
 
         for (int rowIndex = 0; rowIndex < readings.Length; rowIndex++)
         {
-            ref readonly ProcessedWeatherReading reading = ref readings[rowIndex];
+            StationAnalyticsReading analytics = readings[rowIndex];
+            ProcessedWeatherReading reading = analytics.Reading;
             DateTimeOffset observedAtUtc = reading.ObservedAtUtc;
-            MeteorologyState meteorology = reading.CalculateMeteorology();
+            MeteorologyState meteorology = analytics.Meteorology;
 
             AddPoint(
                 pointLease.GetBuffer(temperatureSignal),
@@ -366,7 +381,10 @@ internal static class StationDetailAnalytics
         return Compact(signalAnalyses);
     }
 
-    internal static StationMetricRelationshipView[] BuildMetricRelationships(ProcessedWeatherReading[] readings)
+    internal static StationMetricRelationshipView[] BuildMetricRelationships(ProcessedWeatherReading[] readings) =>
+        BuildMetricRelationships(ProjectReadings(readings));
+
+    internal static StationMetricRelationshipView[] BuildMetricRelationships(StationAnalyticsReading[] readings)
     {
         StationMetricRelationshipView?[] metricRelationships =
         [
@@ -403,7 +421,10 @@ internal static class StationDetailAnalytics
         return Compact(metricRelationships);
     }
 
-    internal static StationDetectedEventView[] BuildDetectedEvents(ProcessedWeatherReading[] readings)
+    internal static StationDetectedEventView[] BuildDetectedEvents(ProcessedWeatherReading[] readings) =>
+        BuildDetectedEvents(ProjectReadings(readings));
+
+    internal static StationDetectedEventView[] BuildDetectedEvents(StationAnalyticsReading[] readings)
     {
         MeteorologyObservation[] observations = CreateObservations(readings);
 
@@ -439,7 +460,7 @@ internal static class StationDetailAnalytics
     private static StationMetricRelationshipView? CreateMetricRelationship(
         string leftLabel,
         string rightLabel,
-        ProcessedWeatherReading[] readings,
+        StationAnalyticsReading[] readings,
         RelationshipMetric leftMetric,
         RelationshipMetric rightMetric
     )
@@ -455,10 +476,11 @@ internal static class StationDetailAnalytics
         int pointCount = 0;
         for (int rowIndex = 0; rowIndex < readings.Length; rowIndex++)
         {
-            ref readonly ProcessedWeatherReading reading = ref readings[rowIndex];
+            StationAnalyticsReading analytics = readings[rowIndex];
+            ProcessedWeatherReading reading = analytics.Reading;
             if (
-                !TryGetRelationshipMetricValue(in reading, leftMetric, out double leftValue)
-                || !TryGetRelationshipMetricValue(in reading, rightMetric, out double rightValue)
+                !TryGetRelationshipMetricValue(analytics, leftMetric, out double leftValue)
+                || !TryGetRelationshipMetricValue(analytics, rightMetric, out double rightValue)
             )
             {
                 continue;
@@ -483,11 +505,12 @@ internal static class StationDetailAnalytics
     }
 
     private static bool TryGetRelationshipMetricValue(
-        in ProcessedWeatherReading reading,
+        StationAnalyticsReading analytics,
         RelationshipMetric metric,
         out double value
     )
     {
+        ProcessedWeatherReading reading = analytics.Reading;
         switch (metric)
         {
             case RelationshipMetric.Temperature when reading.HasTemperature:
@@ -503,8 +526,7 @@ internal static class StationDetailAnalytics
                 value = reading.GasResistanceOhms;
                 return true;
             case RelationshipMetric.AbsoluteHumidity:
-                MeteorologyState meteorology = reading.CalculateMeteorology();
-                if (meteorology.AbsoluteHumidityGM3 is double absoluteHumidity)
+                if (analytics.Meteorology.AbsoluteHumidityGM3 is double absoluteHumidity)
                 {
                     value = absoluteHumidity;
                     return true;
@@ -570,6 +592,26 @@ internal static class StationDetailAnalytics
         pointCount++;
     }
 
+    private static MeteorologyObservation[] CreateObservations(StationAnalyticsReading[] readings)
+    {
+        var observations = new MeteorologyObservation[readings.Length];
+        for (int rowIndex = 0; rowIndex < readings.Length; rowIndex++)
+        {
+            StationAnalyticsReading analytics = readings[rowIndex];
+            ProcessedWeatherReading reading = analytics.Reading;
+            observations[rowIndex] = new MeteorologyObservation(
+                reading.ObservedAtUtc,
+                reading.HasTemperature ? reading.TemperatureC : null,
+                reading.HasHumidity ? reading.HumidityPercent : null,
+                reading.HasPressure ? reading.PressureHPa : null,
+                reading.HasGasResistance ? reading.GasResistanceOhms : null,
+                analytics.Meteorology
+            );
+        }
+
+        return observations;
+    }
+
     private static MeteorologyObservation[] CreateObservations(ProcessedWeatherReading[] readings)
     {
         var observations = new MeteorologyObservation[readings.Length];
@@ -587,6 +629,33 @@ internal static class StationDetailAnalytics
         }
 
         return observations;
+    }
+
+    private static StationAnalyticsReading ProjectReading(in ProcessedWeatherReading reading)
+    {
+        MeteorologyState meteorology = reading.CalculateMeteorology();
+        double? seaLevelPressureHPa =
+            !reading.HasPressure
+            || reading.Endpoint.ElevationM is not double elevationM
+            || meteorology.VirtualTemperatureC is not double virtualTemperatureC
+                ? null
+                : MeteorologyCalculator.CalculateSeaLevelPressureHPa(
+                    reading.PressureHPa,
+                    elevationM,
+                    virtualTemperatureC
+                );
+        double? moistStaticEnergyKJKg =
+            reading.Endpoint.ElevationM is not double moistStaticEnergyElevationM
+            || !reading.HasTemperature
+            || meteorology.SpecificHumidityGKg is not double specificHumidityGKg
+                ? null
+                : MeteorologyCalculator.CalculateMoistStaticEnergyKJKg(
+                    reading.TemperatureC,
+                    specificHumidityGKg,
+                    moistStaticEnergyElevationM
+                );
+
+        return new(reading, meteorology, seaLevelPressureHPa, moistStaticEnergyKJKg);
     }
 
     private readonly struct TimeSeriesPointBufferLease : IDisposable

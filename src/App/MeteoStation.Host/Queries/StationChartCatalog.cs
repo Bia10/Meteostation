@@ -26,7 +26,7 @@ internal static class StationChartCatalog
         new(WeatherMetric.EstimatedIaqIndex, "estimated_iaq_index", "Estimated IAQ", "mint"),
     ];
 
-    public static StationChartMetricView[] MetricViews { get; } = CreateMetricViews();
+    public static IReadOnlyList<StationChartMetricView> MetricViews { get; } = Array.AsReadOnly(CreateMetricViews());
 
     private static StationChartMetricView[] CreateMetricViews()
     {
@@ -66,9 +66,10 @@ internal static class StationChartCatalog
     {
         if (!string.IsNullOrWhiteSpace(metric))
         {
+            ReadOnlySpan<char> candidate = metric.AsSpan().Trim();
             for (int metricIndex = 0; metricIndex < Definitions.Length; metricIndex++)
             {
-                if (string.Equals(Definitions[metricIndex].Metric, metric, StringComparison.OrdinalIgnoreCase))
+                if (IsDefinitionMatch(in Definitions[metricIndex], candidate))
                 {
                     definition = Definitions[metricIndex];
                     return true;
@@ -78,5 +79,35 @@ internal static class StationChartCatalog
 
         definition = default;
         return false;
+    }
+
+    private static bool IsDefinitionMatch(in StationChartDefinition definition, ReadOnlySpan<char> metric)
+    {
+        if (metric.Equals(definition.Metric, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return definition.WeatherMetric switch
+        {
+            WeatherMetric.TemperatureC => metric.Equals("temperature_c", StringComparison.OrdinalIgnoreCase),
+            WeatherMetric.HumidityPercent => metric.Equals("humidity_percent", StringComparison.OrdinalIgnoreCase),
+            WeatherMetric.PressureHPa => metric.Equals("pressure_hpa", StringComparison.OrdinalIgnoreCase),
+            WeatherMetric.GasScorePercent => metric.Equals("gas_score", StringComparison.OrdinalIgnoreCase)
+                || metric.Equals("iaq", StringComparison.OrdinalIgnoreCase),
+            WeatherMetric.DewPointC => metric.Equals("dew", StringComparison.OrdinalIgnoreCase)
+                || metric.Equals("dewpoint", StringComparison.OrdinalIgnoreCase)
+                || metric.Equals("dew_point", StringComparison.OrdinalIgnoreCase),
+            WeatherMetric.VaporPressureDeficitHPa => metric.Equals(
+                "vapor_pressure_deficit",
+                StringComparison.OrdinalIgnoreCase
+            ) || metric.Equals("vapor_pressure_deficit_hpa", StringComparison.OrdinalIgnoreCase),
+            WeatherMetric.ApparentTemperatureC => metric.Equals(
+                "apparent_temperature",
+                StringComparison.OrdinalIgnoreCase
+            ),
+            WeatherMetric.EstimatedIaqIndex => metric.Equals("estimated_iaq", StringComparison.OrdinalIgnoreCase),
+            _ => false,
+        };
     }
 }

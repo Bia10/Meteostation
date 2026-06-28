@@ -6,7 +6,7 @@ public sealed record SettingsView(
     DateTimeOffset GeneratedAtUtc,
     MeteoStationRuntimeSettings Settings,
     RuntimeAdapterSettings[] Adapters,
-    uint[] SupportedI2cRatesKHz,
+    IReadOnlyList<uint> SupportedI2cRatesKHz,
     string? Notice,
     string[] Errors,
     int RestartedAdapters

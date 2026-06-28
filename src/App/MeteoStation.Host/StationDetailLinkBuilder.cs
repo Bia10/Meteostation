@@ -4,8 +4,15 @@ namespace MeteoStation.Host;
 
 internal static class StationDetailLinkBuilder
 {
-    public static StationRangeOption[] RangeOptions { get; } =
-    [new("5m", "5min"), new("1h", "1h"), new("1d", "1d"), new("7d", "7d")];
+    private static readonly StationRangeOption[] RangeOptionDefinitions =
+    [
+        new("5m", "5min"),
+        new("1h", "1h"),
+        new("1d", "1d"),
+        new("7d", "7d"),
+    ];
+
+    public static IReadOnlyList<StationRangeOption> RangeOptions { get; } = Array.AsReadOnly(RangeOptionDefinitions);
 
     public static string BuildLiveFramePath(
         string stationId,

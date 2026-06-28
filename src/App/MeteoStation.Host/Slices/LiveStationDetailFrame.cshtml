@@ -392,7 +392,7 @@
                         <section class="station-tab-panel is-active" aria-label="Charts">
                             <div class="panel-toolbar">
                                 <div class="chip-group" aria-label="Chart metric">
-                                    @for (int metricIndex = 0; metricIndex < view.ChartMetrics.Length; metricIndex++)
+                                    @for (int metricIndex = 0; metricIndex < view.ChartMetrics.Count; metricIndex++)
                                     {
                                         var metric = view.ChartMetrics[metricIndex];
                                         var chipClass = view.ChartMetric == metric.Metric ? "station-chip is-active" : "station-chip";
@@ -411,7 +411,7 @@
                                     }
                                 </div>
                                 <div class="chip-group" aria-label="Analysis range">
-                                    @for (int rangeIndex = 0; rangeIndex < rangeOptions.Length; rangeIndex++)
+                                    @for (int rangeIndex = 0; rangeIndex < rangeOptions.Count; rangeIndex++)
                                     {
                                         var range = rangeOptions[rangeIndex];
                                         var chipClass = view.Range == range.Value ? "station-chip is-active" : "station-chip";
@@ -425,7 +425,7 @@
                                 </div>
                                 <div class="chart-scale-controls">
                                     <div class="chip-group" aria-label="Time axis scale">
-                                        @for (int timeScaleIndex = 0; timeScaleIndex < view.ChartTimeScales.Length; timeScaleIndex++)
+                                        @for (int timeScaleIndex = 0; timeScaleIndex < view.ChartTimeScales.Count; timeScaleIndex++)
                                         {
                                             var timeScale = view.ChartTimeScales[timeScaleIndex];
                                             var chipClass = view.ChartTimeScale == timeScale.Scale ? "station-chip is-active" : "station-chip";
@@ -434,7 +434,7 @@
                                         }
                                     </div>
                                     <div class="chip-group" aria-label="Chart scale">
-                                        @for (int scaleIndex = 0; scaleIndex < view.ChartScales.Length; scaleIndex++)
+                                        @for (int scaleIndex = 0; scaleIndex < view.ChartScales.Count; scaleIndex++)
                                         {
                                             var scale = view.ChartScales[scaleIndex];
                                             var chipClass = view.ChartScale == scale.Scale ? "station-chip is-active" : "station-chip";

@@ -9,8 +9,14 @@ internal static class ChartTimeScale
     public const string Stable = "stable";
     public const string Auto = "auto";
 
-    public static StationChartTimeScaleView[] TimeScaleViews { get; } =
-    [new(Stable, "Full Range"), new(Auto, "Fit Data")];
+    private static readonly StationChartTimeScaleView[] TimeScaleViewDefinitions =
+    [
+        new(Stable, "Full Range"),
+        new(Auto, "Fit Data"),
+    ];
+
+    public static IReadOnlyList<StationChartTimeScaleView> TimeScaleViews { get; } =
+        Array.AsReadOnly(TimeScaleViewDefinitions);
 
     public static ChartTimeScaleSelection Normalize(string? timeScale) => new(NormalizeMode(timeScale));
 

@@ -6,12 +6,14 @@ public readonly record struct ReadingRangeOption(string Label, string DisplayNam
 
 internal static class ReadingRange
 {
-    public static readonly ReadingRangeOption[] FilterOptions =
+    private static readonly ReadingRangeOption[] FilterOptionDefinitions =
     [
         new("1h", "1 hour"),
         new("1d", "1 day"),
         new("7d", "7 days"),
     ];
+
+    public static IReadOnlyList<ReadingRangeOption> FilterOptions { get; } = Array.AsReadOnly(FilterOptionDefinitions);
 
     public static ReadingRangeSelection Normalize(string? range)
     {

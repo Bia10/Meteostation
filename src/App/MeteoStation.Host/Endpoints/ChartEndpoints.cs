@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Net;
 using System.Text;
@@ -155,6 +156,17 @@ internal static class SvgChartRenderer
         double MinimumSpan,
         double PaddingRatio
     );
+
+    private readonly record struct ChartMetricDescriptor(
+        string Metric,
+        string DisplayName,
+        string Unit,
+        string ColorStart,
+        string ColorEnd,
+        bool IsWarmupSensitive
+    );
+
+    private static readonly FrozenDictionary<string, ChartMetricDescriptor> ChartMetrics = CreateChartMetrics();
 
     public static string Render(
         string metric,
@@ -386,172 +398,316 @@ internal static class SvgChartRenderer
             return false;
         }
 
-        string candidate = metric.Trim().ToLowerInvariant();
-        if (!IsSupportedMetric(candidate))
+        if (!ChartMetrics.TryGetValue(metric.Trim(), out var descriptor))
         {
             return false;
         }
 
-        normalizedMetric = candidate;
+        normalizedMetric = descriptor.Metric;
         return true;
     }
 
-    private static bool IsSupportedMetric(string metric) =>
-        metric switch
+    private static FrozenDictionary<string, ChartMetricDescriptor> CreateChartMetrics()
+    {
+        var metrics = new Dictionary<string, ChartMetricDescriptor>(StringComparer.OrdinalIgnoreCase);
+
+        AddMetric(
+            metrics,
+            new("temperature", "Temperature", "°C", "#ff6b6b", "#ffbc00", false),
+            "temperature",
+            "temperature_c"
+        );
+        AddMetric(
+            metrics,
+            new("humidity", "Humidity", "%", "#38ef7d", "#11998e", false),
+            "humidity",
+            "humidity_percent"
+        );
+        AddMetric(metrics, new("pressure", "Pressure", "hPa", "#00c6ff", "#0072ff", false), "pressure", "pressure_hpa");
+        AddMetric(
+            metrics,
+            new("gas", "Gas Resistance", "Ω", "#f5576c", "#f093fb", true),
+            "gas",
+            "gas_resistance",
+            "gas_resistance_ohms"
+        );
+        AddDefaultMetric(metrics, "pressure_trend", false, "pressure_trend", "pressuretrend", "pressure_trend_hpa_1h");
+        AddDefaultMetric(metrics, "relative_humidity_ratio", false, "relative_humidity_ratio");
+        AddMetric(
+            metrics,
+            new("dew", "Dew Point", "°C", "#a8c0ff", "#3f2b96", false),
+            "dew",
+            "dewpoint",
+            "dew_point",
+            "dew_point_c"
+        );
+        AddDefaultMetric(metrics, "frost", false, "frost", "frost_point", "frost_point_c");
+        AddDefaultMetric(metrics, "wet_bulb", false, "wet_bulb", "wet_bulb_temperature", "wet_bulb_temperature_c");
+        AddDefaultMetric(metrics, "dew_point_depression", false, "dew_point_depression", "dew_point_depression_c");
+        AddDefaultMetric(
+            metrics,
+            "saturation_vapor_pressure",
+            false,
+            "saturation_vapor_pressure",
+            "saturation_vapor_pressure_hpa"
+        );
+        AddDefaultMetric(
+            metrics,
+            "saturation_vapor_pressure_over_ice",
+            false,
+            "saturation_vapor_pressure_over_ice",
+            "saturation_vapor_pressure_over_ice_hpa"
+        );
+        AddDefaultMetric(
+            metrics,
+            "vapor_pressure",
+            false,
+            "vapor_pressure",
+            "actual_vapor_pressure",
+            "actual_vapor_pressure_hpa"
+        );
+        AddMetric(
+            metrics,
+            new("vpd", "Vapor Pressure Deficit", "hPa", "#ff007f", "#7f00ff", false),
+            "vpd",
+            "vapor_pressure_deficit",
+            "vapor_pressure_deficit_hpa"
+        );
+        AddDefaultMetric(
+            metrics,
+            "absolute_humidity",
+            false,
+            "absolute_humidity",
+            "absolutehumidity",
+            "absolute_humidity_g_m3"
+        );
+        AddDefaultMetric(metrics, "mixing_ratio", false, "mixing_ratio", "mixing_ratio_g_kg");
+        AddDefaultMetric(
+            metrics,
+            "saturation_mixing_ratio",
+            false,
+            "saturation_mixing_ratio",
+            "saturation_mixing_ratio_g_kg"
+        );
+        AddDefaultMetric(metrics, "specific_humidity", false, "specific_humidity", "specific_humidity_g_kg");
+        AddDefaultMetric(
+            metrics,
+            "dry_air_partial_pressure",
+            false,
+            "dry_air_partial_pressure",
+            "dry_air_partial_pressure_hpa"
+        );
+        AddDefaultMetric(metrics, "dry_air_density", false, "dry_air_density", "dry_air_density_kg_m3");
+        AddDefaultMetric(metrics, "moist_air_density", false, "moist_air_density", "moist_air_density_kg_m3");
+        AddDefaultMetric(metrics, "virtual_temperature", false, "virtual_temperature", "virtual_temperature_c");
+        AddDefaultMetric(metrics, "potential_temperature", false, "potential_temperature", "potential_temperature_k");
+        AddDefaultMetric(
+            metrics,
+            "virtual_potential_temperature",
+            false,
+            "virtual_potential_temperature",
+            "virtual_potential_temperature_k"
+        );
+        AddDefaultMetric(
+            metrics,
+            "equivalent_potential_temperature",
+            false,
+            "equivalent_potential_temperature",
+            "equivalent_potential_temperature_k"
+        );
+        AddDefaultMetric(
+            metrics,
+            "wet_bulb_potential_temperature",
+            false,
+            "wet_bulb_potential_temperature",
+            "wet_bulb_potential_temperature_k"
+        );
+        AddDefaultMetric(metrics, "specific_enthalpy", false, "specific_enthalpy", "specific_enthalpy_kj_kg");
+        AddDefaultMetric(metrics, "sensible_enthalpy", false, "sensible_enthalpy", "sensible_enthalpy_kj_kg");
+        AddDefaultMetric(metrics, "latent_enthalpy", false, "latent_enthalpy", "latent_enthalpy_kj_kg");
+        AddDefaultMetric(metrics, "sensible_heat_fraction", false, "sensible_heat_fraction");
+        AddDefaultMetric(metrics, "latent_heat_fraction", false, "latent_heat_fraction");
+        AddDefaultMetric(
+            metrics,
+            "moist_air_heat_capacity",
+            false,
+            "moist_air_heat_capacity",
+            "moist_air_specific_heat_j_kg_k"
+        );
+        AddDefaultMetric(
+            metrics,
+            "moist_air_gas_constant",
+            false,
+            "moist_air_gas_constant",
+            "moist_air_specific_gas_constant_j_kg_k"
+        );
+        AddDefaultMetric(metrics, "heat_capacity_ratio", false, "heat_capacity_ratio");
+        AddMetric(
+            metrics,
+            new("speed_of_sound", "Speed of Sound", " m/s", "#84fab0", "#8fd3f4", false),
+            "speed_of_sound",
+            "speed_of_sound_mps"
+        );
+        AddDefaultMetric(metrics, "dynamic_viscosity", false, "dynamic_viscosity", "dynamic_viscosity_pa_s");
+        AddDefaultMetric(metrics, "kinematic_viscosity", false, "kinematic_viscosity", "kinematic_viscosity_m2_s");
+        AddDefaultMetric(metrics, "thermal_conductivity", false, "thermal_conductivity", "thermal_conductivity_w_m_k");
+        AddDefaultMetric(metrics, "thermal_diffusivity", false, "thermal_diffusivity", "thermal_diffusivity_m2_s");
+        AddDefaultMetric(metrics, "prandtl_number", false, "prandtl_number");
+        AddDefaultMetric(metrics, "total_molar_density", false, "total_molar_density", "total_molar_density_mol_m3");
+        AddDefaultMetric(
+            metrics,
+            "water_vapor_molar_density",
+            false,
+            "water_vapor_molar_density",
+            "water_vapor_molar_density_mol_m3"
+        );
+        AddDefaultMetric(metrics, "water_vapor_molecules", false, "water_vapor_molecules", "water_vapor_molecules_m3");
+        AddDefaultMetric(metrics, "dry_air_mole_fraction", false, "dry_air_mole_fraction");
+        AddDefaultMetric(metrics, "water_vapor_mole_fraction", false, "water_vapor_mole_fraction");
+        AddDefaultMetric(metrics, "mean_molar_mass", false, "mean_molar_mass", "mean_molar_mass_g_mol");
+        AddDefaultMetric(
+            metrics,
+            "oxygen_partial_pressure",
+            false,
+            "oxygen_partial_pressure",
+            "oxygen_partial_pressure_hpa"
+        );
+        AddDefaultMetric(metrics, "lcl", false, "lcl", "lifted_condensation_level", "lifted_condensation_level_m");
+        AddDefaultMetric(metrics, "pressure_altitude", false, "pressure_altitude", "pressure_altitude_m");
+        AddDefaultMetric(metrics, "density_altitude", false, "density_altitude", "density_altitude_m");
+        AddDefaultMetric(
+            metrics,
+            "relative_air_density",
+            false,
+            "relative_air_density",
+            "relative_air_density_percent"
+        );
+        AddMetric(
+            metrics,
+            new("sea_level_pressure", "Sea Level Pressure", "hPa", "#00f2fe", "#4facfe", false),
+            "sea_level_pressure",
+            "sea_level_pressure_hpa"
+        );
+        AddDefaultMetric(metrics, "vertical_speed", false, "vertical_speed", "vertical_speed_mps");
+        AddDefaultMetric(metrics, "moist_static_energy", false, "moist_static_energy", "moist_static_energy_kj_kg");
+        AddDefaultMetric(metrics, "radio_refractivity", false, "radio_refractivity", "radio_refractivity_n");
+        AddDefaultMetric(metrics, "refractive_index", false, "refractive_index");
+        AddMetric(
+            metrics,
+            new("heat_index", "Heat Index", "°C", "#fad0c4", "#ffd1ff", false),
+            "heat_index",
+            "heat_index_c"
+        );
+        AddDefaultMetric(metrics, "humidex", false, "humidex", "humidex_c");
+        AddMetric(
+            metrics,
+            new("apparent_temperature", "Apparent Temperature", "°C", "#ffd1ff", "#fad0c4", false),
+            "apparent_temperature",
+            "apparent_temperature_c"
+        );
+        AddMetric(
+            metrics,
+            new("cloud_base", "Cloud Base Estimate", "m", "#f093fb", "#f5576c", false),
+            "cloud_base",
+            "cloud_base_estimate",
+            "cloud_base_estimate_m"
+        );
+        AddDefaultMetric(
+            metrics,
+            "humidifier_control_error",
+            false,
+            "humidifier_control_error",
+            "humidifier_control_error_percent"
+        );
+        AddDefaultMetric(
+            metrics,
+            "dehumidifier_control_error",
+            false,
+            "dehumidifier_control_error",
+            "dehumidifier_control_error_percent"
+        );
+        AddMetric(
+            metrics,
+            new("condensation_risk", "Condensation Risk", "%", "#ff0844", "#ffb199", false),
+            "condensation_risk",
+            "condensation_risk_percent"
+        );
+        AddMetric(
+            metrics,
+            new("gas_score", "Gas Score", "%", "#8fd3f4", "#84fab0", true),
+            "gas_score",
+            "iaq",
+            "gas_score_percent"
+        );
+        AddMetric(
+            metrics,
+            new("estimated_iaq", "Estimated IAQ", " Index", "#e0c3fc", "#8ec5fc", true),
+            "estimated_iaq",
+            "estimated_iaq_index"
+        );
+        AddMetric(
+            metrics,
+            new("humidity_compensated_gas_score", "Compensated Gas Score", "%", "#f093fb", "#f5576c", true),
+            "humidity_compensated_gas_score",
+            "humidity_compensated_gas_score_percent"
+        );
+        AddMetric(
+            metrics,
+            new("gas_load", "Gas Load", "%", "#4facfe", "#00f2fe", true),
+            "gas_load",
+            "gas_load_percent"
+        );
+        AddMetric(
+            metrics,
+            new("estimated_eco2", "Estimated eCO2", " ppm", "#2af598", "#009efd", true),
+            "estimated_eco2",
+            "estimated_eco2_ppm"
+        );
+        AddMetric(
+            metrics,
+            new("estimated_bvoc", "Estimated bVOC", " ppm", "#fbc2eb", "#a6c1ee", true),
+            "estimated_bvoc",
+            "estimated_bvoc_ppm"
+        );
+        AddDefaultMetric(metrics, "gas_conductance", true, "gas_conductance", "gas_conductance_micro_siemens");
+        AddDefaultMetric(metrics, "gas_baseline_ratio", true, "gas_baseline_ratio");
+        AddDefaultMetric(metrics, "log_gas_resistance", true, "log_gas_resistance", "log10_gas_resistance");
+        AddDefaultMetric(metrics, "gas_baseline_log_delta", true, "gas_baseline_log_delta", "gas_baseline_log10_delta");
+        AddDefaultMetric(metrics, "boiling_point", false, "boiling_point", "boiling_point_c");
+
+        return metrics.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static void AddDefaultMetric(
+        Dictionary<string, ChartMetricDescriptor> metrics,
+        string metric,
+        bool isWarmupSensitive,
+        params string[] aliases
+    ) =>
+        AddMetric(
+            metrics,
+            new(
+                metric,
+                CultureInfo.InvariantCulture.TextInfo.ToTitleCase(metric.Replace("_", " ")),
+                "",
+                "#00f2fe",
+                "#4facfe",
+                isWarmupSensitive
+            ),
+            aliases
+        );
+
+    private static void AddMetric(
+        Dictionary<string, ChartMetricDescriptor> metrics,
+        ChartMetricDescriptor descriptor,
+        params string[] aliases
+    )
+    {
+        for (int aliasIndex = 0; aliasIndex < aliases.Length; aliasIndex++)
         {
-            "temperature"
-            or "temperature_c"
-            or "humidity"
-            or "humidity_percent"
-            or "pressure"
-            or "pressure_hpa"
-            or "gas"
-            or "gas_resistance"
-            or "gas_resistance_ohms"
-            or "pressure_trend"
-            or "pressuretrend"
-            or "pressure_trend_hpa_1h"
-            or "relative_humidity_ratio"
-            or "dew"
-            or "dewpoint"
-            or "dew_point"
-            or "dew_point_c"
-            or "frost"
-            or "frost_point"
-            or "frost_point_c"
-            or "wet_bulb"
-            or "wet_bulb_temperature"
-            or "wet_bulb_temperature_c"
-            or "dew_point_depression"
-            or "dew_point_depression_c"
-            or "saturation_vapor_pressure"
-            or "saturation_vapor_pressure_hpa"
-            or "saturation_vapor_pressure_over_ice"
-            or "saturation_vapor_pressure_over_ice_hpa"
-            or "vapor_pressure"
-            or "actual_vapor_pressure"
-            or "actual_vapor_pressure_hpa"
-            or "vpd"
-            or "vapor_pressure_deficit"
-            or "vapor_pressure_deficit_hpa"
-            or "absolute_humidity"
-            or "absolutehumidity"
-            or "absolute_humidity_g_m3"
-            or "mixing_ratio"
-            or "mixing_ratio_g_kg"
-            or "saturation_mixing_ratio"
-            or "saturation_mixing_ratio_g_kg"
-            or "specific_humidity"
-            or "specific_humidity_g_kg"
-            or "dry_air_partial_pressure"
-            or "dry_air_partial_pressure_hpa"
-            or "dry_air_density"
-            or "dry_air_density_kg_m3"
-            or "moist_air_density"
-            or "moist_air_density_kg_m3"
-            or "virtual_temperature"
-            or "virtual_temperature_c"
-            or "potential_temperature"
-            or "potential_temperature_k"
-            or "virtual_potential_temperature"
-            or "virtual_potential_temperature_k"
-            or "equivalent_potential_temperature"
-            or "equivalent_potential_temperature_k"
-            or "wet_bulb_potential_temperature"
-            or "wet_bulb_potential_temperature_k"
-            or "specific_enthalpy"
-            or "specific_enthalpy_kj_kg"
-            or "sensible_enthalpy"
-            or "sensible_enthalpy_kj_kg"
-            or "latent_enthalpy"
-            or "latent_enthalpy_kj_kg"
-            or "sensible_heat_fraction"
-            or "latent_heat_fraction"
-            or "moist_air_heat_capacity"
-            or "moist_air_specific_heat_j_kg_k"
-            or "moist_air_gas_constant"
-            or "moist_air_specific_gas_constant_j_kg_k"
-            or "heat_capacity_ratio"
-            or "speed_of_sound"
-            or "speed_of_sound_mps"
-            or "dynamic_viscosity"
-            or "dynamic_viscosity_pa_s"
-            or "kinematic_viscosity"
-            or "kinematic_viscosity_m2_s"
-            or "thermal_conductivity"
-            or "thermal_conductivity_w_m_k"
-            or "thermal_diffusivity"
-            or "thermal_diffusivity_m2_s"
-            or "prandtl_number"
-            or "total_molar_density"
-            or "total_molar_density_mol_m3"
-            or "water_vapor_molar_density"
-            or "water_vapor_molar_density_mol_m3"
-            or "water_vapor_molecules"
-            or "water_vapor_molecules_m3"
-            or "dry_air_mole_fraction"
-            or "water_vapor_mole_fraction"
-            or "mean_molar_mass"
-            or "mean_molar_mass_g_mol"
-            or "oxygen_partial_pressure"
-            or "oxygen_partial_pressure_hpa"
-            or "lcl"
-            or "lifted_condensation_level"
-            or "lifted_condensation_level_m"
-            or "pressure_altitude"
-            or "pressure_altitude_m"
-            or "density_altitude"
-            or "density_altitude_m"
-            or "relative_air_density"
-            or "relative_air_density_percent"
-            or "sea_level_pressure"
-            or "sea_level_pressure_hpa"
-            or "vertical_speed"
-            or "vertical_speed_mps"
-            or "moist_static_energy"
-            or "moist_static_energy_kj_kg"
-            or "radio_refractivity"
-            or "radio_refractivity_n"
-            or "refractive_index"
-            or "heat_index"
-            or "heat_index_c"
-            or "humidex"
-            or "humidex_c"
-            or "apparent_temperature"
-            or "apparent_temperature_c"
-            or "cloud_base"
-            or "cloud_base_estimate"
-            or "cloud_base_estimate_m"
-            or "humidifier_control_error"
-            or "humidifier_control_error_percent"
-            or "dehumidifier_control_error"
-            or "dehumidifier_control_error_percent"
-            or "condensation_risk"
-            or "condensation_risk_percent"
-            or "gas_score"
-            or "iaq"
-            or "gas_score_percent"
-            or "estimated_iaq"
-            or "estimated_iaq_index"
-            or "humidity_compensated_gas_score"
-            or "humidity_compensated_gas_score_percent"
-            or "gas_load"
-            or "gas_load_percent"
-            or "estimated_eco2"
-            or "estimated_eco2_ppm"
-            or "estimated_bvoc"
-            or "estimated_bvoc_ppm"
-            or "gas_conductance"
-            or "gas_conductance_micro_siemens"
-            or "gas_baseline_ratio"
-            or "log_gas_resistance"
-            or "log10_gas_resistance"
-            or "gas_baseline_log_delta"
-            or "gas_baseline_log10_delta"
-            or "boiling_point"
-            or "boiling_point_c" => true,
-            _ => false,
-        };
+            metrics[aliases[aliasIndex]] = descriptor;
+        }
+    }
 
     private static int CollectSamples(
         string metricLower,
@@ -603,33 +759,7 @@ internal static class SvgChartRenderer
     }
 
     private static bool IsWarmupSensitiveMetric(string metricLower) =>
-        metricLower switch
-        {
-            "gas"
-            or "gas_resistance"
-            or "gas_resistance_ohms"
-            or "gas_score"
-            or "iaq"
-            or "gas_score_percent"
-            or "estimated_iaq"
-            or "estimated_iaq_index"
-            or "humidity_compensated_gas_score"
-            or "humidity_compensated_gas_score_percent"
-            or "gas_load"
-            or "gas_load_percent"
-            or "estimated_eco2"
-            or "estimated_eco2_ppm"
-            or "estimated_bvoc"
-            or "estimated_bvoc_ppm"
-            or "gas_conductance"
-            or "gas_conductance_micro_siemens"
-            or "gas_baseline_ratio"
-            or "log_gas_resistance"
-            or "log10_gas_resistance"
-            or "gas_baseline_log_delta"
-            or "gas_baseline_log10_delta" => true,
-            _ => false,
-        };
+        ChartMetrics.TryGetValue(metricLower, out var descriptor) && descriptor.IsWarmupSensitive;
 
     private static void DampenIsolatedSpikes(string metricLower, Span<double> values, int valueCount)
     {
@@ -790,17 +920,17 @@ internal static class SvgChartRenderer
                 AppendCoordinate(ref points, y);
             }
 
-            string pointMarkup = points.ToString();
             if (end > start)
             {
+                seriesMarkup.Append("  <polyline points=\"");
+                seriesMarkup.Append(points.AsSpan());
+                seriesMarkup.Append("\" fill=\"none\" stroke=\"url(#lineGrad-");
+                seriesMarkup.Append(chartId);
                 seriesMarkup.Append(
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"""
-                          <polyline points="{pointMarkup}" fill="none" stroke="url(#lineGrad-{chartId})" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+                    """
+                    )" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
 
-                        """
-                    )
+                    """
                 );
                 return;
             }
@@ -1633,48 +1763,17 @@ internal static class SvgChartRenderer
         string metricLower
     )
     {
-        return metricLower switch
+        if (ChartMetrics.TryGetValue(metricLower, out var descriptor))
         {
-            "temperature" or "temperature_c" => ("Temperature", "°C", "#ff6b6b", "#ffbc00"),
-            "humidity" or "humidity_percent" => ("Humidity", "%", "#38ef7d", "#11998e"),
-            "pressure" or "pressure_hpa" => ("Pressure", "hPa", "#00c6ff", "#0072ff"),
-            "dew" or "dewpoint" or "dew_point" or "dew_point_c" => ("Dew Point", "°C", "#a8c0ff", "#3f2b96"),
-            "vpd" or "vapor_pressure_deficit" or "vapor_pressure_deficit_hpa" => (
-                "Vapor Pressure Deficit",
-                "hPa",
-                "#ff007f",
-                "#7f00ff"
-            ),
-            "sea_level_pressure" or "sea_level_pressure_hpa" => ("Sea Level Pressure", "hPa", "#00f2fe", "#4facfe"),
-            "gas" or "gas_resistance" or "gas_resistance_ohms" => ("Gas Resistance", "Ω", "#f5576c", "#f093fb"),
-            "gas_score" or "gas_score_percent" => ("Gas Score", "%", "#8fd3f4", "#84fab0"),
-            "estimated_iaq" or "estimated_iaq_index" => ("Estimated IAQ", " Index", "#e0c3fc", "#8ec5fc"),
-            "humidity_compensated_gas_score" or "humidity_compensated_gas_score_percent" => (
-                "Compensated Gas Score",
-                "%",
-                "#f093fb",
-                "#f5576c"
-            ),
-            "gas_load" or "gas_load_percent" => ("Gas Load", "%", "#4facfe", "#00f2fe"),
-            "estimated_eco2" or "estimated_eco2_ppm" => ("Estimated eCO2", " ppm", "#2af598", "#009efd"),
-            "estimated_bvoc" or "estimated_bvoc_ppm" => ("Estimated bVOC", " ppm", "#fbc2eb", "#a6c1ee"),
-            "heat_index" or "heat_index_c" => ("Heat Index", "°C", "#fad0c4", "#ffd1ff"),
-            "apparent_temperature" or "apparent_temperature_c" => ("Apparent Temperature", "°C", "#ffd1ff", "#fad0c4"),
-            "cloud_base" or "cloud_base_estimate" or "cloud_base_estimate_m" => (
-                "Cloud Base Estimate",
-                "m",
-                "#f093fb",
-                "#f5576c"
-            ),
-            "condensation_risk" or "condensation_risk_percent" => ("Condensation Risk", "%", "#ff0844", "#ffb199"),
-            "speed_of_sound" or "speed_of_sound_mps" => ("Speed of Sound", " m/s", "#84fab0", "#8fd3f4"),
-            _ => (
-                System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(metricLower.Replace("_", " ")),
-                "",
-                "#00f2fe",
-                "#4facfe"
-            ),
-        };
+            return (descriptor.DisplayName, descriptor.Unit, descriptor.ColorStart, descriptor.ColorEnd);
+        }
+
+        return (
+            CultureInfo.InvariantCulture.TextInfo.ToTitleCase(metricLower.Replace("_", " ")),
+            "",
+            "#00f2fe",
+            "#4facfe"
+        );
     }
 
     private static bool TryResolveMetricValue(string metric, in ProcessedWeatherReading row, out double value)
@@ -1682,25 +1781,18 @@ internal static class SvgChartRenderer
         switch (metric)
         {
             case "temperature":
-            case "temperature_c":
                 value = row.TemperatureC;
                 return row.HasTemperature;
             case "humidity":
-            case "humidity_percent":
                 value = row.HumidityPercent;
                 return row.HasHumidity;
             case "pressure":
-            case "pressure_hpa":
                 value = row.PressureHPa;
                 return row.HasPressure;
             case "gas":
-            case "gas_resistance":
-            case "gas_resistance_ohms":
                 value = row.GasResistanceOhms;
                 return row.HasGasResistance;
             case "pressure_trend":
-            case "pressuretrend":
-            case "pressure_trend_hpa_1h":
                 value = row.PressureTrendHPa1h ?? 0.0;
                 return row.PressureTrendHPa1h is not null;
         }
@@ -1710,65 +1802,57 @@ internal static class SvgChartRenderer
         double? derivedValue = metric switch
         {
             "relative_humidity_ratio" => meteorology.RelativeHumidityRatio,
-            "dew" or "dewpoint" or "dew_point" or "dew_point_c" => meteorology.DewPointC,
-            "frost" or "frost_point" or "frost_point_c" => meteorology.FrostPointC,
-            "wet_bulb" or "wet_bulb_temperature" or "wet_bulb_temperature_c" => meteorology.WetBulbTemperatureC,
-            "dew_point_depression" or "dew_point_depression_c" => meteorology.DewPointDepressionC,
-            "saturation_vapor_pressure" or "saturation_vapor_pressure_hpa" => meteorology.SaturationVaporPressureHPa,
-            "saturation_vapor_pressure_over_ice" or "saturation_vapor_pressure_over_ice_hpa" =>
-                meteorology.SaturationVaporPressureOverIceHPa,
-            "vapor_pressure" or "actual_vapor_pressure" or "actual_vapor_pressure_hpa" =>
-                meteorology.ActualVaporPressureHPa,
-            "vpd" or "vapor_pressure_deficit" or "vapor_pressure_deficit_hpa" => meteorology.VaporPressureDeficitHPa,
-            "absolute_humidity" or "absolutehumidity" or "absolute_humidity_g_m3" => meteorology.AbsoluteHumidityGM3,
-            "mixing_ratio" or "mixing_ratio_g_kg" => meteorology.MixingRatioGKg,
-            "saturation_mixing_ratio" or "saturation_mixing_ratio_g_kg" => meteorology.SaturationMixingRatioGKg,
-            "specific_humidity" or "specific_humidity_g_kg" => meteorology.SpecificHumidityGKg,
-            "dry_air_partial_pressure" or "dry_air_partial_pressure_hpa" => meteorology.DryAirPartialPressureHPa,
-            "dry_air_density" or "dry_air_density_kg_m3" => meteorology.DryAirDensityKgM3,
-            "moist_air_density" or "moist_air_density_kg_m3" => meteorology.MoistAirDensityKgM3,
-            "virtual_temperature" or "virtual_temperature_c" => meteorology.VirtualTemperatureC,
-            "potential_temperature" or "potential_temperature_k" => meteorology.PotentialTemperatureK,
-            "virtual_potential_temperature" or "virtual_potential_temperature_k" =>
-                meteorology.VirtualPotentialTemperatureK,
-            "equivalent_potential_temperature" or "equivalent_potential_temperature_k" =>
-                meteorology.EquivalentPotentialTemperatureK,
-            "wet_bulb_potential_temperature" or "wet_bulb_potential_temperature_k" =>
-                meteorology.WetBulbPotentialTemperatureK,
-            "specific_enthalpy" or "specific_enthalpy_kj_kg" => meteorology.SpecificEnthalpyKJKg,
-            "sensible_enthalpy" or "sensible_enthalpy_kj_kg" => meteorology.SensibleEnthalpyKJKg,
-            "latent_enthalpy" or "latent_enthalpy_kj_kg" => meteorology.LatentEnthalpyKJKg,
+            "dew" => meteorology.DewPointC,
+            "frost" => meteorology.FrostPointC,
+            "wet_bulb" => meteorology.WetBulbTemperatureC,
+            "dew_point_depression" => meteorology.DewPointDepressionC,
+            "saturation_vapor_pressure" => meteorology.SaturationVaporPressureHPa,
+            "saturation_vapor_pressure_over_ice" => meteorology.SaturationVaporPressureOverIceHPa,
+            "vapor_pressure" => meteorology.ActualVaporPressureHPa,
+            "vpd" => meteorology.VaporPressureDeficitHPa,
+            "absolute_humidity" => meteorology.AbsoluteHumidityGM3,
+            "mixing_ratio" => meteorology.MixingRatioGKg,
+            "saturation_mixing_ratio" => meteorology.SaturationMixingRatioGKg,
+            "specific_humidity" => meteorology.SpecificHumidityGKg,
+            "dry_air_partial_pressure" => meteorology.DryAirPartialPressureHPa,
+            "dry_air_density" => meteorology.DryAirDensityKgM3,
+            "moist_air_density" => meteorology.MoistAirDensityKgM3,
+            "virtual_temperature" => meteorology.VirtualTemperatureC,
+            "potential_temperature" => meteorology.PotentialTemperatureK,
+            "virtual_potential_temperature" => meteorology.VirtualPotentialTemperatureK,
+            "equivalent_potential_temperature" => meteorology.EquivalentPotentialTemperatureK,
+            "wet_bulb_potential_temperature" => meteorology.WetBulbPotentialTemperatureK,
+            "specific_enthalpy" => meteorology.SpecificEnthalpyKJKg,
+            "sensible_enthalpy" => meteorology.SensibleEnthalpyKJKg,
+            "latent_enthalpy" => meteorology.LatentEnthalpyKJKg,
             "sensible_heat_fraction" => meteorology.SensibleHeatFraction,
             "latent_heat_fraction" => meteorology.LatentHeatFraction,
-            "moist_air_heat_capacity" or "moist_air_specific_heat_j_kg_k" => meteorology.MoistAirSpecificHeatJPerKgK,
-            "moist_air_gas_constant" or "moist_air_specific_gas_constant_j_kg_k" =>
-                meteorology.MoistAirSpecificGasConstantJPerKgK,
+            "moist_air_heat_capacity" => meteorology.MoistAirSpecificHeatJPerKgK,
+            "moist_air_gas_constant" => meteorology.MoistAirSpecificGasConstantJPerKgK,
             "heat_capacity_ratio" => meteorology.HeatCapacityRatio,
-            "speed_of_sound" or "speed_of_sound_mps" => meteorology.SpeedOfSoundMps,
-            "dynamic_viscosity" or "dynamic_viscosity_pa_s" => meteorology.DynamicViscosityPaS,
-            "kinematic_viscosity" or "kinematic_viscosity_m2_s" => meteorology.KinematicViscosityM2S,
-            "thermal_conductivity" or "thermal_conductivity_w_m_k" => meteorology.ThermalConductivityWPerMK,
-            "thermal_diffusivity" or "thermal_diffusivity_m2_s" => meteorology.ThermalDiffusivityM2S,
+            "speed_of_sound" => meteorology.SpeedOfSoundMps,
+            "dynamic_viscosity" => meteorology.DynamicViscosityPaS,
+            "kinematic_viscosity" => meteorology.KinematicViscosityM2S,
+            "thermal_conductivity" => meteorology.ThermalConductivityWPerMK,
+            "thermal_diffusivity" => meteorology.ThermalDiffusivityM2S,
             "prandtl_number" => meteorology.PrandtlNumber,
-            "total_molar_density" or "total_molar_density_mol_m3" => meteorology.TotalMolarDensityMolM3,
-            "water_vapor_molar_density" or "water_vapor_molar_density_mol_m3" =>
-                meteorology.WaterVaporMolarDensityMolM3,
-            "water_vapor_molecules" or "water_vapor_molecules_m3" => meteorology.WaterVaporMoleculesPerM3,
+            "total_molar_density" => meteorology.TotalMolarDensityMolM3,
+            "water_vapor_molar_density" => meteorology.WaterVaporMolarDensityMolM3,
+            "water_vapor_molecules" => meteorology.WaterVaporMoleculesPerM3,
             "dry_air_mole_fraction" => meteorology.DryAirMoleFraction,
             "water_vapor_mole_fraction" => meteorology.WaterVaporMoleFraction,
-            "mean_molar_mass" or "mean_molar_mass_g_mol" => meteorology.MeanMolarMassGPerMol,
-            "oxygen_partial_pressure" or "oxygen_partial_pressure_hpa" => meteorology.OxygenPartialPressureHPa,
-            "lcl" or "lifted_condensation_level" or "lifted_condensation_level_m" =>
-                meteorology.LiftedCondensationLevelM,
-            "pressure_altitude" or "pressure_altitude_m" => meteorology.PressureAltitudeM,
-            "density_altitude" or "density_altitude_m" => meteorology.DensityAltitudeM,
-            "relative_air_density" or "relative_air_density_percent" => meteorology.RelativeAirDensityPercent,
-            "sea_level_pressure" or "sea_level_pressure_hpa" => !row.HasPressure
+            "mean_molar_mass" => meteorology.MeanMolarMassGPerMol,
+            "oxygen_partial_pressure" => meteorology.OxygenPartialPressureHPa,
+            "lcl" => meteorology.LiftedCondensationLevelM,
+            "pressure_altitude" => meteorology.PressureAltitudeM,
+            "density_altitude" => meteorology.DensityAltitudeM,
+            "relative_air_density" => meteorology.RelativeAirDensityPercent,
+            "sea_level_pressure" => !row.HasPressure
             || row.Endpoint.ElevationM is not double elevationM
             || meteorology.VirtualTemperatureC is not double virtualTemperatureC
                 ? null
                 : MeteorologyCalculator.CalculateSeaLevelPressureHPa(row.PressureHPa, elevationM, virtualTemperatureC),
-            "vertical_speed" or "vertical_speed_mps" => !row.HasPressure
+            "vertical_speed" => !row.HasPressure
             || row.PressureTrendHPa1h is not double pressureTrendHPa1h
             || meteorology.VirtualTemperatureC is not double verticalTemperatureC
                 ? null
@@ -1777,7 +1861,7 @@ internal static class SvgChartRenderer
                     row.PressureHPa,
                     verticalTemperatureC
                 ),
-            "moist_static_energy" or "moist_static_energy_kj_kg" => !row.HasTemperature
+            "moist_static_energy" => !row.HasTemperature
             || row.Endpoint.ElevationM is not double moistStaticEnergyElevationM
             || meteorology.SpecificHumidityGKg is not double specificHumidityGKg
                 ? null
@@ -1786,29 +1870,26 @@ internal static class SvgChartRenderer
                     specificHumidityGKg,
                     moistStaticEnergyElevationM
                 ),
-            "radio_refractivity" or "radio_refractivity_n" => meteorology.RadioRefractivityN,
+            "radio_refractivity" => meteorology.RadioRefractivityN,
             "refractive_index" => meteorology.RefractiveIndex,
-            "heat_index" or "heat_index_c" => meteorology.HeatIndexC,
-            "humidex" or "humidex_c" => meteorology.HumidexC,
-            "apparent_temperature" or "apparent_temperature_c" => meteorology.ApparentTemperatureC,
-            "cloud_base" or "cloud_base_estimate" or "cloud_base_estimate_m" => meteorology.CloudBaseEstimateM,
-            "humidifier_control_error" or "humidifier_control_error_percent" =>
-                meteorology.HumidifierControlErrorPercent,
-            "dehumidifier_control_error" or "dehumidifier_control_error_percent" =>
-                meteorology.DehumidifierControlErrorPercent,
-            "condensation_risk" or "condensation_risk_percent" => meteorology.CondensationRiskPercent,
-            "gas_score" or "iaq" or "gas_score_percent" => meteorology.GasScorePercent,
-            "estimated_iaq" or "estimated_iaq_index" => meteorology.EstimatedIaqIndex,
-            "humidity_compensated_gas_score" or "humidity_compensated_gas_score_percent" =>
-                meteorology.HumidityCompensatedGasScorePercent,
-            "gas_load" or "gas_load_percent" => meteorology.GasLoadPercent,
-            "estimated_eco2" or "estimated_eco2_ppm" => meteorology.EstimatedEco2Ppm,
-            "estimated_bvoc" or "estimated_bvoc_ppm" => meteorology.EstimatedBvocPpm,
-            "gas_conductance" or "gas_conductance_micro_siemens" => meteorology.GasConductanceMicroSiemens,
+            "heat_index" => meteorology.HeatIndexC,
+            "humidex" => meteorology.HumidexC,
+            "apparent_temperature" => meteorology.ApparentTemperatureC,
+            "cloud_base" => meteorology.CloudBaseEstimateM,
+            "humidifier_control_error" => meteorology.HumidifierControlErrorPercent,
+            "dehumidifier_control_error" => meteorology.DehumidifierControlErrorPercent,
+            "condensation_risk" => meteorology.CondensationRiskPercent,
+            "gas_score" => meteorology.GasScorePercent,
+            "estimated_iaq" => meteorology.EstimatedIaqIndex,
+            "humidity_compensated_gas_score" => meteorology.HumidityCompensatedGasScorePercent,
+            "gas_load" => meteorology.GasLoadPercent,
+            "estimated_eco2" => meteorology.EstimatedEco2Ppm,
+            "estimated_bvoc" => meteorology.EstimatedBvocPpm,
+            "gas_conductance" => meteorology.GasConductanceMicroSiemens,
             "gas_baseline_ratio" => meteorology.GasBaselineRatio,
-            "log_gas_resistance" or "log10_gas_resistance" => meteorology.Log10GasResistance,
-            "gas_baseline_log_delta" or "gas_baseline_log10_delta" => meteorology.GasBaselineLog10Delta,
-            "boiling_point" or "boiling_point_c" => meteorology.BoilingPointC,
+            "log_gas_resistance" => meteorology.Log10GasResistance,
+            "gas_baseline_log_delta" => meteorology.GasBaselineLog10Delta,
+            "boiling_point" => meteorology.BoilingPointC,
             _ => row.HasTemperature ? row.TemperatureC : null,
         };
 
