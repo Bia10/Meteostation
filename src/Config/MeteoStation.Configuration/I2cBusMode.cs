@@ -16,24 +16,28 @@ public static class I2cBusModes
         false
     );
 
-    public static readonly I2cBusMode[] Supported = [Standard, Fast, FastPlus, HighSpeed];
-    public static readonly uint[] SupportedFrequenciesKHz =
+    private static readonly I2cBusMode[] SupportedModes = [Standard, Fast, FastPlus, HighSpeed];
+    private static readonly uint[] SupportedFrequencyValuesKHz =
     [
         Standard.FrequencyKHz,
         Fast.FrequencyKHz,
         FastPlus.FrequencyKHz,
         HighSpeed.FrequencyKHz,
     ];
-    public static readonly uint[] RecoveryFrequenciesKHz =
+    private static readonly uint[] RecoveryFrequencyValuesKHz =
     [
         FastPlus.FrequencyKHz,
         Fast.FrequencyKHz,
         Standard.FrequencyKHz,
     ];
 
+    public static ReadOnlySpan<I2cBusMode> Supported => SupportedModes;
+    public static IReadOnlyList<uint> SupportedFrequenciesKHz { get; } = Array.AsReadOnly(SupportedFrequencyValuesKHz);
+    public static ReadOnlySpan<uint> RecoveryFrequenciesKHz => RecoveryFrequencyValuesKHz;
+
     public static string SupportedDisplayList =>
-        string.Join(", ", Supported[..^1].Select(static mode => mode.DisplayLabel))
-        + $", or {Supported[^1].DisplayLabel}";
+        string.Join(", ", SupportedModes[..^1].Select(static mode => mode.DisplayLabel))
+        + $", or {SupportedModes[^1].DisplayLabel}";
 
     public static bool IsSupported(uint frequencyKHz) => TryFind(frequencyKHz, out _);
 
@@ -44,11 +48,11 @@ public static class I2cBusModes
 
     public static bool TryFind(uint frequencyKHz, out I2cBusMode mode)
     {
-        for (int modeIndex = 0; modeIndex < Supported.Length; modeIndex++)
+        for (int modeIndex = 0; modeIndex < SupportedModes.Length; modeIndex++)
         {
-            if (Supported[modeIndex].FrequencyKHz == frequencyKHz)
+            if (SupportedModes[modeIndex].FrequencyKHz == frequencyKHz)
             {
-                mode = Supported[modeIndex];
+                mode = SupportedModes[modeIndex];
                 return true;
             }
         }

@@ -32,9 +32,9 @@ public sealed class AdapterWorker : IAdapterWorker
 
     private const int MaximumRecoveryDelayPolls = 30;
     private static readonly TimeSpan I2cBusSettleDelay = TimeSpan.FromMilliseconds(20);
-    private static readonly uint[] RecoveryI2cFrequencyKHz = I2cBusModes.RecoveryFrequenciesKHz;
     private static readonly Lock RecoveryRateCacheLock = new();
     private static readonly Dictionary<uint, uint[]> RecoveryRateCache = new();
+    private static ReadOnlySpan<uint> RecoveryI2cFrequencyKHz => I2cBusModes.RecoveryFrequenciesKHz;
 
     public uint ActiveI2cFrequencyKHz => _device.I2cBusFrequencyKbps;
 

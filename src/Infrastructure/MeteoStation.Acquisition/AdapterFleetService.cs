@@ -12,6 +12,8 @@ namespace MeteoStation.Acquisition;
 
 public sealed class AdapterFleetService : BackgroundService, IAdapterFleetCoordinator
 {
+    private static readonly TimeSpan WorkerShutdownTimeout = TimeSpan.FromSeconds(10);
+
     private readonly MeteoStationOptions _startupOptions;
     private readonly IMeteoStationSettings _settings;
     private readonly IReadingStore _readingStore;
@@ -29,6 +31,7 @@ public sealed class AdapterFleetService : BackgroundService, IAdapterFleetCoordi
     );
     private readonly System.Threading.Lock _lock = new();
     private readonly SemaphoreSlim _reconnectSignal = new(0, 1);
+    private CancellationToken _stopCancellationToken;
 
     public AdapterFleetService(
         IOptions<MeteoStationOptions> options,
@@ -60,6 +63,7 @@ public sealed class AdapterFleetService : BackgroundService, IAdapterFleetCoordi
 
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
+        _stopCancellationToken = cancellationToken;
         await base.StopAsync(cancellationToken);
         DisposeReconnectSignal();
     }
@@ -192,7 +196,7 @@ public sealed class AdapterFleetService : BackgroundService, IAdapterFleetCoordi
         }
         finally
         {
-            await StopActiveWorkersAsync();
+            await StopActiveWorkersAsync(_stopCancellationToken);
         }
     }
 
@@ -431,7 +435,7 @@ public sealed class AdapterFleetService : BackgroundService, IAdapterFleetCoordi
         }
     }
 
-    private async Task StopActiveWorkersAsync()
+    private async Task StopActiveWorkersAsync(CancellationToken cancellationToken)
     {
         List<(IAdapterWorker Worker, Task Task, CancellationTokenSource Cts)> remainingWorkers =
             SnapshotActiveWorkers();
@@ -441,10 +445,10 @@ public sealed class AdapterFleetService : BackgroundService, IAdapterFleetCoordi
             CancelWorkers(remainingWorkers);
             if (remainingWorkers.Count > 0)
             {
-                await WaitForWorkersAsync(remainingWorkers);
+                await WaitForWorkersAsync(remainingWorkers, WorkerShutdownTimeout, _logger, cancellationToken);
             }
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (Exception ex)
         {
             _logger.ZLogError(ex, $"Error while waiting for remaining adapter workers during shutdown");
@@ -471,8 +475,11 @@ public sealed class AdapterFleetService : BackgroundService, IAdapterFleetCoordi
         }
     }
 
-    private static Task WaitForWorkersAsync(
-        List<(IAdapterWorker Worker, Task Task, CancellationTokenSource Cts)> workers
+    private static async Task WaitForWorkersAsync(
+        List<(IAdapterWorker Worker, Task Task, CancellationTokenSource Cts)> workers,
+        TimeSpan timeout,
+        ILogger<AdapterFleetService> logger,
+        CancellationToken cancellationToken
     )
     {
         var workerTasks = new Task[workers.Count];
@@ -481,7 +488,16 @@ public sealed class AdapterFleetService : BackgroundService, IAdapterFleetCoordi
             workerTasks[i] = workers[i].Task;
         }
 
-        return Task.WhenAll(workerTasks);
+        Task allWorkers = Task.WhenAll(workerTasks);
+        Task completed = await Task.WhenAny(allWorkers, Task.Delay(timeout, cancellationToken));
+        if (completed == allWorkers)
+        {
+            await allWorkers;
+            return;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        logger.ZLogWarning($"Timed out while waiting {timeout.TotalSeconds:0.#} seconds for adapter workers to stop.");
     }
 
     private void DisposeAndClearActiveWorkers()

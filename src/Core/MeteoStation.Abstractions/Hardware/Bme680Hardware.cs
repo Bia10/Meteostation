@@ -14,7 +14,7 @@ public static class Bme680Hardware
     public const byte ExpectedChipId = 0x61;
     public const byte ChipIdRegisterAddress = 0xD0;
 
-    public static readonly byte[] KnownI2cAddresses = [PrimaryI2cAddress, SecondaryI2cAddress];
+    public static ReadOnlySpan<byte> KnownI2cAddresses => [PrimaryI2cAddress, SecondaryI2cAddress];
 
     public static string SupportedAddressListLabel =>
         $"{FormatHexAddress(PrimaryI2cAddress)} or {FormatHexAddress(SecondaryI2cAddress)}";
