@@ -166,19 +166,24 @@ LIMIT 1;
     {
         using var command = connection.CreateCommand(
             """
-INSERT INTO failure_events (station_id, adapter_serial, i2c_address, observed_at_utc, state, category, message, consecutive_failures, last_success_utc)
-VALUES ($station_id, $adapter_serial, $i2c_address, $observed_at_utc, $state, $category, $message, $consecutive_failures, $last_success_utc);
+INSERT INTO failure_events (station_id, adapter_serial, adapter_serial_search, i2c_address, observed_at_utc, state, category, category_search, message, message_search, consecutive_failures, last_success_utc)
+VALUES ($station_id, $adapter_serial, $adapter_serial_search, $i2c_address, $observed_at_utc, $state, $category, $category_search, $message, $message_search, $consecutive_failures, $last_success_utc);
 """
         );
         DateTimeOffset observedAtUtc = status.LastErrorUtc ?? status.LastSeenUtc ?? DateTimeOffset.UtcNow;
+        string category = ResolveFailureCategory(status);
+        string message = ResolveFailureMessage(status);
         var parameters = command.Parameters;
         parameters.Add("$station_id", status.StationId);
         parameters.Add("$adapter_serial", status.AdapterSerial);
+        parameters.Add("$adapter_serial_search", SqliteFailureStore.NormalizeSearchValue(status.AdapterSerial));
         parameters.Add("$i2c_address", status.I2cAddress);
         parameters.AddUtcIso("$observed_at_utc", observedAtUtc);
         parameters.Add("$state", status.State.ToCachedString());
-        parameters.Add("$category", ResolveFailureCategory(status));
-        parameters.Add("$message", ResolveFailureMessage(status));
+        parameters.Add("$category", category);
+        parameters.Add("$category_search", SqliteFailureStore.NormalizeSearchValue(category));
+        parameters.Add("$message", message);
+        parameters.Add("$message_search", SqliteFailureStore.NormalizeSearchValue(message));
         parameters.Add("$consecutive_failures", status.ConsecutiveFailures);
         parameters.AddOptionalUtcIso("$last_success_utc", status.LastSuccessUtc);
 

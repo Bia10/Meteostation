@@ -21,8 +21,8 @@ public sealed class SqliteAlertStore(SqliteConnectionFactory factory) : IAlertSt
         using var connection = _factory.CreateOpen();
         using var command = connection.CreateCommand(
             """
-INSERT INTO alert_events (station_id, observed_at_utc, severity, rule_name, message, value, threshold)
-VALUES ($station_id, $observed_at_utc, $severity, $rule_name, $message, $value, $threshold);
+INSERT INTO alert_events (station_id, observed_at_utc, severity, rule_name, rule_name_search, message, message_search, value, threshold)
+VALUES ($station_id, $observed_at_utc, $severity, $rule_name, $rule_name_search, $message, $message_search, $value, $threshold);
 """
         );
         var parameters = command.Parameters;
@@ -30,7 +30,9 @@ VALUES ($station_id, $observed_at_utc, $severity, $rule_name, $message, $value, 
         parameters.AddUtcIso("$observed_at_utc", alert.ObservedAtUtc);
         parameters.Add("$severity", alert.Severity.ToCachedString());
         parameters.Add("$rule_name", alert.RuleName);
+        parameters.Add("$rule_name_search", NormalizeSearchValue(alert.RuleName));
         parameters.Add("$message", alert.Message);
+        parameters.Add("$message_search", NormalizeSearchValue(alert.Message));
         parameters.AddOptionalDouble("$value", alert.Value);
         parameters.AddOptionalDouble("$threshold", alert.Threshold);
         command.ExecuteNonQuery();
@@ -184,12 +186,12 @@ LIMIT $limit OFFSET $skip;
 
         if (HasTextFilter(query.RuleContains))
         {
-            where.Append(" AND instr(lower(rule_name), $rule_contains) > 0");
+            where.Append(" AND instr(rule_name_search, $rule_contains) > 0");
         }
 
         if (HasTextFilter(query.MessageContains))
         {
-            where.Append(" AND instr(lower(message), $message_contains) > 0");
+            where.Append(" AND instr(message_search, $message_contains) > 0");
         }
 
         return where.ToString();
@@ -226,7 +228,9 @@ LIMIT $limit OFFSET $skip;
     private static bool HasTextFilter(string? value) => NormalizeTextFilter(value) is not null;
 
     private static string? NormalizeTextFilter(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
+        string.IsNullOrWhiteSpace(value) ? null : NormalizeSearchValue(value.Trim());
+
+    private static string NormalizeSearchValue(string value) => value.ToLowerInvariant();
 
     private AlertEvent ReadRow(SqliteReader reader) =>
         new(

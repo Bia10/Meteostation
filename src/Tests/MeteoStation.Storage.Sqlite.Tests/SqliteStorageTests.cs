@@ -347,6 +347,97 @@ CREATE TABLE weather_readings (
     }
 
     [Test]
+    public async Task InitializeAsync_ShouldBackfillSearchColumnsForExistingEvents(CancellationToken cancellationToken)
+    {
+        var observedAtUtc = new DateTimeOffset(2026, 6, 21, 10, 0, 0, TimeSpan.Zero);
+        using (var connection = _factory.CreateOpen())
+        {
+            connection.ExecuteNonQuery(
+                """
+CREATE TABLE alert_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    station_id TEXT NOT NULL,
+    observed_at_utc TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    rule_name TEXT NOT NULL,
+    message TEXT NOT NULL,
+    value REAL NULL,
+    threshold REAL NULL
+);
+CREATE TABLE failure_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    station_id TEXT NOT NULL,
+    adapter_serial TEXT NOT NULL,
+    i2c_address INTEGER NOT NULL,
+    observed_at_utc TEXT NOT NULL,
+    state TEXT NOT NULL,
+    category TEXT NOT NULL,
+    message TEXT NOT NULL,
+    consecutive_failures INTEGER NOT NULL,
+    last_success_utc TEXT NULL
+);
+"""
+            );
+
+            using var alertCommand = connection.CreateCommand(
+                """
+INSERT INTO alert_events (station_id, observed_at_utc, severity, rule_name, message, value, threshold)
+VALUES ('station_a', $observed_at_utc, 'Warning', 'TempRule', 'Warm Room', 1, 2);
+"""
+            );
+            alertCommand.Parameters.AddUtcIso("$observed_at_utc", observedAtUtc);
+            alertCommand.ExecuteNonQuery();
+
+            using var failureCommand = connection.CreateCommand(
+                """
+INSERT INTO failure_events (station_id, adapter_serial, i2c_address, observed_at_utc, state, category, message, consecutive_failures, last_success_utc)
+VALUES ('station_a', 'SERIAL123', 118, $observed_at_utc, 'Offline', 'I2C Bus', 'Sensor Read Timeout', 1, NULL);
+"""
+            );
+            failureCommand.Parameters.AddUtcIso("$observed_at_utc", observedAtUtc);
+            failureCommand.ExecuteNonQuery();
+        }
+
+        await _initializer.InitializeAsync(cancellationToken);
+
+        var alertStore = new SqliteAlertStore(_factory);
+        var alertResult = await alertStore.QueryAsync(
+            new AlertEventQuery(
+                StationId: null,
+                observedAtUtc.AddMinutes(-1),
+                observedAtUtc.AddMinutes(1),
+                Skip: 0,
+                Limit: 10,
+                Severity: null,
+                RuleContains: "temp",
+                MessageContains: "room"
+            ),
+            cancellationToken
+        );
+
+        var failureStore = new SqliteFailureStore(_factory);
+        var failureResult = await failureStore.QueryAsync(
+            new FailureEventQuery(
+                StationId: null,
+                observedAtUtc.AddMinutes(-1),
+                observedAtUtc.AddMinutes(1),
+                Skip: 0,
+                Limit: 10,
+                State: null,
+                CategoryContains: "i2c",
+                MessageContains: "timeout",
+                AdapterSerialContains: "serial"
+            ),
+            cancellationToken
+        );
+
+        await Assert.That(alertResult.Rows).Count().IsEqualTo(1);
+        await Assert.That(alertResult.Rows[0].RuleName).IsEqualTo("TempRule");
+        await Assert.That(failureResult.Rows).Count().IsEqualTo(1);
+        await Assert.That(failureResult.Rows[0].AdapterSerial).IsEqualTo("SERIAL123");
+    }
+
+    [Test]
     public async Task AlertQueryAsync_ShouldFilterByStationAndRange(CancellationToken cancellationToken)
     {
         await _initializer.InitializeAsync(cancellationToken);

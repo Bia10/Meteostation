@@ -161,17 +161,17 @@ LIMIT $limit OFFSET $skip;
 
         if (HasTextFilter(query.CategoryContains))
         {
-            where.Append(" AND instr(lower(category), $category_contains) > 0");
+            where.Append(" AND instr(category_search, $category_contains) > 0");
         }
 
         if (HasTextFilter(query.MessageContains))
         {
-            where.Append(" AND instr(lower(message), $message_contains) > 0");
+            where.Append(" AND instr(message_search, $message_contains) > 0");
         }
 
         if (HasTextFilter(query.AdapterSerialContains))
         {
-            where.Append(" AND instr(lower(adapter_serial), $adapter_serial_contains) > 0");
+            where.Append(" AND instr(adapter_serial_search, $adapter_serial_contains) > 0");
         }
 
         return where.ToString();
@@ -213,7 +213,9 @@ LIMIT $limit OFFSET $skip;
     private static bool HasTextFilter(string? value) => NormalizeTextFilter(value) is not null;
 
     private static string? NormalizeTextFilter(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
+        string.IsNullOrWhiteSpace(value) ? null : NormalizeSearchValue(value.Trim());
+
+    internal static string NormalizeSearchValue(string value) => value.ToLowerInvariant();
 
     private FailureEvent ReadRow(SqliteReader reader) =>
         new(

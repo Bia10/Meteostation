@@ -35,7 +35,9 @@ CREATE TABLE IF NOT EXISTS alert_events (
     observed_at_utc TEXT NOT NULL,
     severity TEXT NOT NULL,
     rule_name TEXT NOT NULL,
+    rule_name_search TEXT NOT NULL DEFAULT '',
     message TEXT NOT NULL,
+    message_search TEXT NOT NULL DEFAULT '',
     value REAL NULL,
     threshold REAL NULL
 );
@@ -62,11 +64,14 @@ CREATE TABLE IF NOT EXISTS failure_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     station_id TEXT NOT NULL,
     adapter_serial TEXT NOT NULL,
+    adapter_serial_search TEXT NOT NULL DEFAULT '',
     i2c_address INTEGER NOT NULL,
     observed_at_utc TEXT NOT NULL,
     state TEXT NOT NULL,
     category TEXT NOT NULL,
+    category_search TEXT NOT NULL DEFAULT '',
     message TEXT NOT NULL,
+    message_search TEXT NOT NULL DEFAULT '',
     consecutive_failures INTEGER NOT NULL,
     last_success_utc TEXT NULL
 );
