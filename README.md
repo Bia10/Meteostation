@@ -22,6 +22,10 @@ Wired, local-first weather station host for BME680 sensors connected through Ada
 
 ## Architecture
 
+The backend is just simple .NET Core host.
+The frontend is a pure C# NativeAOT hypermedia app as such once built it has none need for any kind of runetime/sdk or js/node/blazor
+a bare minimum to be able to present the frontend is just webkit able to handle basic HTML5 + CSS3.
+
 ```text
 src/
 ├── Core/           Shared abstractions and observability primitives
