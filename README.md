@@ -7,6 +7,10 @@
 
 Wired, local-first weather station host for BME680 sensors connected through Adafruit FT232H USB/I²C adapters. The app runs acquisition, enrichment, rules, storage, diagnostics, and a server-rendered dashboard in one ASP.NET Core host.
 
+<img width="2540" height="1355" alt="image" src="https://github.com/user-attachments/assets/8486723a-a731-4c79-b37d-cd4c15a5b51b" />
+<img width="2545" height="1353" alt="image" src="https://github.com/user-attachments/assets/41115aee-1f40-4e87-a9c7-69c488195b23" />
+
+
 ## What It Does
 
 - Polls one or more FT232H adapters and up to two BME680 sensors per adapter.
