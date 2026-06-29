@@ -11,8 +11,8 @@ Wired, local-first weather station host for BME680 sensors connected through Ada
 
 - Polls one or more FT232H adapters and up to two BME680 sensors per adapter.
 - Stores readings in SQLite and writes JSONL fallback records when pipeline storage fails.
-- Computes meteorology, warning rules, station status, pressure trends, and gas-score views from the BME680 stream.
-- Serves a no-JavaScript RazorSlices dashboard with live iframe streams, SVG charts, settings pages, and export views.
+- Computes meteorology, warning rules, station status, pressure trends, and gas-score/event views from the BME680 stream.
+- Serves a no-JavaScript RazorSlices dashboard with live iframe streams, SVG charts, settings pages, history, alert, and failure views.
 - Exposes diagnostics JSON and health endpoints for operations.
 - Publishes as a Native AOT-friendly application by default.
 
@@ -32,7 +32,7 @@ Detailed design notes live in:
 
 - [Wired architecture manual](docs/architecture/wired-meteostation-architecture.md)
 - [Meteorology reference](docs/architecture/meteorology.md)
-- [Frontend/no-JS research notes](docs/architecture/frontendResearch.md)
+- [Frontend/no-JS implementation notes](docs/architecture/frontendResearch.md)
 
 ## Getting Started
 
@@ -69,6 +69,8 @@ If no adapter is connected, the app still starts and reports unavailable hardwar
 | Raspberry Pi 2 v1.1 or other ARMv7 Linux host | `linux-arm` | Use JIT/self-contained output with `-p:PublishAot=false`; avoid the default AOT publish path unless verified on the target toolchain. |
 | Raspberry Pi 3/4/5 or Zero 2 W with 64-bit OS | `linux-arm64` | Preferred Raspberry Pi deployment target. |
 | Raspberry Pi 1 or original Zero/Zero W | Not targeted | ARMv6 hardware is outside the documented .NET target set for this repo. |
+
+RIDs describe the target OS and process architecture. Choose `linux-arm64` for a 64-bit OS/runtime process and `linux-arm` for a 32-bit ARM runtime process; do not choose solely from the physical CPU capability.
 
 ### Minimum Hardware
 
@@ -128,7 +130,7 @@ dotnet run Build.cs -- test -c Release --treenode-filter "/*/*/OptionsValidation
 ### Publish
 
 ```shell
-# Native AOT publish for the current runtime identifier:
+# Native AOT publish for the current process runtime identifier:
 dotnet run Build.cs publish
 
 # Native AOT publish for a specific RID:
@@ -143,7 +145,7 @@ dotnet run Build.cs start linux-arm64
 # Forward extra dotnet publish options:
 dotnet run Build.cs -- publish linux-arm64 Release --self-contained true
 
-# JIT/self-contained publish for a 32-bit ARM host:
+# JIT/self-contained publish for a 32-bit ARM runtime process target:
 dotnet run Build.cs -- publish linux-arm Release -p:PublishAot=false --self-contained true
 ```
 
@@ -155,7 +157,7 @@ Defaults live in [appsettings.json](src/App/MeteoStation.Host/appsettings.json).
 
 - `Storage`: SQLite connection string, JSONL fallback path, and retention.
 - `Acquisition`: polling cadence, I²C bus speed, warmup, adapter retry, concurrency, and hardware auto-discovery.
-- `Ui`: live dashboard/chart refresh cadence.
+- `Ui`: live dashboard/chart cadence and text-glow styling.
 - `Security`: management endpoint exposure.
 - `Rules`: frost, high humidity, pressure-drop, and offline thresholds.
 - `Adapters`: optional explicit FT232H and BME680 topology.
@@ -208,18 +210,28 @@ Pages:
 - `/failures` pipeline/storage failure view
 - `/status` runtime and hardware status
 - `/settings` editable runtime settings
-- `/export` reading export
 - `/charts/{metric}.svg` server-rendered SVG chart
 
 Operational endpoints:
 
+- `/export` latest-station JSON export
 - `/api/diagnostics/adapters`
 - `/api/diagnostics/stations`
 - `/api/diagnostics/alerts`
+- `/adapters/{serial}/reconnect` management POST for adapter reconnect requests
 - `/health/live`
 - `/health/ready`
 
-Live UI fragments are served from `/live/...` iframe endpoints. The browser-side security policy sets `script-src 'none'`; live updates are produced by server-rendered RazorSlices and iframe streaming, not client-side JavaScript.
+Live UI documents are served from these iframe endpoints:
+
+- `/live/dashboard/frame`
+- `/live/stations/frame`
+- `/live/stations/{stationId}/detail`
+- `/live/stations/{stationId}/summary`
+- `/live/stations/{stationId}/charts`
+- `/live/command-complete`
+
+The browser-side security policy sets `script-src 'none'`. Live updates are produced by server-rendered RazorSlices, append-only iframe streams, and controlled iframe refreshes, not client-side JavaScript.
 
 ## Topologies
 

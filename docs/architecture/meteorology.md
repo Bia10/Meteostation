@@ -1,3 +1,9 @@
+# Meteorology Reference
+
+This is the domain reference for quantities that can be derived from the BME680 stream. The implemented code lives in `src/Domain/MeteoStation.Meteorology`: `MeteorologyCalculator` handles per-reading thermodynamic, pressure, comfort, and gas-proxy metrics, while `MeteorologyTimeSeriesAnalyzer` handles rolling statistics, correlations, profiles, and event-style assessments from windows of readings.
+
+Not every physically possible quantity below is necessarily surfaced in every UI view or JSON response. Treat the sections as the calculation vocabulary and guardrails for future work; implemented metrics should keep the same caveats about model assumptions, gas-proxy uncertainty, and single-point sensor identifiability.
+
 Treat the BME680 stream as
 
 [

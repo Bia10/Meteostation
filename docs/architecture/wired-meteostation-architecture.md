@@ -1,10 +1,10 @@
 # Wired Meteostation Architecture & Integration Manual
 
-**Project:** Wired BME680 / FT232H Meteostation  
-**Runtime:** .NET 10 / C# 14  
-**UI:** RazorSlices, HTML5, CSS3, no JavaScript  
-**Deployment targets:** Windows, Linux x64, Linux ARM32, Linux ARM64, Raspberry Pi 3-class hosts  
-**Architecture:** local-first, wired, no MQTT, no cloud, no Wi-Fi, no MCU firmware
+- **Project:** Wired BME680 / FT232H Meteostation
+- **Runtime:** .NET 10 / C# 14
+- **UI:** RazorSlices, HTML5, CSS3, no JavaScript
+- **Deployment targets:** Windows, Linux x64, Linux ARM 32-bit runtime process targets, Linux ARM64, Raspberry Pi 3-class and newer 64-bit hosts
+- **Architecture:** local-first, wired, no MQTT, no cloud, no Wi-Fi, no MCU firmware
 
 ---
 
@@ -14,11 +14,13 @@
 The system uses FT232H adapters as a USB-to-I²C bridge. The host machine owns acquisition, storage, rules, and UI. There is no MQTT, no Azure IoT Hub, no wireless firmware, and no MCU. The acquisition is handled by a background service polling the sensors sequentially over each bus and concurrently across multiple FT232H adapters.
 
 ### 1.2 RazorSlices for Server-Rendered UI
-**RazorSlices** is the primary server-rendered UI technology. It replaces the split between legacy Razor Pages and hand-written HTML string builders. This results in:
+**RazorSlices** is the primary server-rendered UI technology. This results in:
 - ASP.NET Core Minimal APIs
 - RazorSlices `.cshtml` templates
 - HTML5 + CSS3 (No Client-side JavaScript)
 - Native AOT-compatible deployment path (explicitly compiled slice proxies)
+
+Live areas are streamed through iframe documents rather than browser-side JavaScript. The parent pages are normal server-rendered pages; iframe endpoints stream append-only snapshot documents and occasionally ask the browser to refresh the iframe to keep DOM growth bounded.
 
 ---
 
@@ -32,6 +34,7 @@ The system uses FT232H adapters as a USB-to-I²C bridge. The host machine owns a
 │    ├── HTML endpoints returning RazorSlices                  │
 │    ├── SVG chart endpoints returning server-rendered SVG     │
 │    ├── JSON API endpoints for diagnostics/export             │
+│    ├── management POST endpoints guarded by network/origin   │
 │    └── health endpoints                                      │
 │                                                              │
 │  RazorSlices UI                                              │
@@ -39,6 +42,9 @@ The system uses FT232H adapters as a USB-to-I²C bridge. The host machine owns a
 │    ├── Stations.cshtml                                       │
 │    ├── StationDetail.cshtml                                  │
 │    ├── History.cshtml                                        │
+│    ├── Alerts.cshtml / Failures.cshtml                       │
+│    ├── Status.cshtml / Settings.cshtml                       │
+│    ├── Live*Snapshot.cshtml iframe snapshots                 │
 │    └── Shared layout/partials                                │
 │                                                              │
 │  AdapterFleetService                                         │
@@ -59,11 +65,58 @@ The system uses FT232H adapters as a USB-to-I²C bridge. The host machine owns a
 │    └── evaluate rules                                        │
 │                                                              │
 │  Storage                                                     │
-│    ├── SQLite direct SQL                                     │
-│    └── JSONL fallback                                        │
+│    ├── SQLite readings, alerts, statuses, failures, settings │
+│    └── JSONL fallback for durable append failures            │
 │                                                              │
 └──────────────────────────────────────────────────────────────┘
 ```
+
+The ASP.NET Core host is the composition root. `Program.cs` uses `WebApplication.CreateSlimBuilder`, registers configuration, hardware, sensors, pipeline, storage, rules, acquisition, observability, live-frame rendering, HSTS, forwarded headers, security headers, static files, endpoint groups, and health checks.
+
+### 2.1 Endpoint Surface
+
+HTML pages:
+
+- `/`
+- `/stations`
+- `/stations/{stationId}`
+- `/history`
+- `/alerts`
+- `/failures`
+- `/status`
+- `/settings`
+- `/charts/{metric}.svg`
+
+JSON and operational endpoints:
+
+- `/export`
+- `/api/diagnostics/adapters`
+- `/api/diagnostics/stations`
+- `/api/diagnostics/alerts`
+- `/health/live`
+- `/health/ready`
+
+Live iframe endpoints:
+
+- `/live/dashboard/frame`
+- `/live/stations/frame`
+- `/live/stations/{stationId}/detail`
+- `/live/stations/{stationId}/summary`
+- `/live/stations/{stationId}/charts`
+- `/live/command-complete`
+
+Management mutation endpoints:
+
+- `POST /settings`
+- `POST /adapters/{serial}/reconnect`
+
+Management requests are restricted to loopback/private-network clients unless `MeteoStation:Security:AllowPublicManagement` is explicitly enabled. Browser-originating POSTs also use same-origin checks.
+
+### 2.2 Runtime Settings
+
+Startup defaults come from `appsettings.json` and environment/configuration providers. Runtime-editable settings are persisted in SQLite as `MeteoStationRuntimeSettings` and can override acquisition cadence, I²C frequency, warmup, adapter retry, max adapter concurrency, UI cadence/text glow, rule thresholds, and runtime adapter names/cadence.
+
+The data root controls where relative database, fallback JSONL, and log paths resolve. Use `--dataRoot <path>` for services, containers, and development runs that should not write into the working directory.
 
 ---
 
@@ -84,9 +137,9 @@ Host
         └── BME680 at 0x77
 ```
 
-### 3.3 Maximum Planned Topology
+### 3.3 Supported Envelope
 ```text
-Host / Raspberry Pi 3
+Host / Raspberry Pi 3-class or newer
   └── USB hub
         ├── FT232H #1 -> BME680 0x76 + BME680 0x77
         ├── FT232H #2 -> BME680 0x76 + BME680 0x77
@@ -94,7 +147,7 @@ Host / Raspberry Pi 3
         ├── FT232H #4 -> BME680 0x76 + BME680 0x77
         └── FT232H #5 -> BME680 0x76 + BME680 0x77
 ```
-- Maximum Supported Envelope: **5 FT232H adapters × 2 BME680 addresses = 10 BME680 endpoints**.
+- Maximum supported envelope documented for this solution: **5 FT232H adapters × 2 BME680 addresses = 10 BME680 endpoints**.
 - **Concurrency & Throttling Rules:**
   - Same FT232H bus → sequential reads
   - Different FT232H adapters → concurrent workers with global throttling
@@ -136,16 +189,17 @@ To ensure low latency and high reliability, particularly when running under Nati
 2. **Spans:** Use `Span<T>` and `stackalloc` only for synchronous stack-bound operations (e.g. read/write registers).
 3. **ValueTasks:** Return `ValueTask<T>` from frequently invoked asynchronous methods when synchronous completion is common.
 4. **Zero-allocation Loops:** Avoid LINQ materializations or `string.Join` operations inside hot loops.
-5. **No Per-Sample Disk IO:** Do not write file appends on every single sample; batch or leverage structured logging and SQLite buffering.
+5. **Durable Writes:** Accepted readings are persisted to SQLite. JSONL fallback is reserved for durable append failures so a storage outage does not silently discard processed readings.
+6. **Live UI Budgeting:** Live iframe streams append snapshots and reconnect after a byte/time/snapshot budget to avoid unbounded DOM growth.
 
 ---
 
 ## 6. Native AOT & Trimming Compliance
 
-The solution is configured to be 100% Native AOT faithful. Build warnings and trim analyzers are enforced globally to prevent runtime exceptions in AOT-compiled binaries.
+The host project enables Native AOT by default, and build warnings plus trim analyzers are treated as build-breaking signals. Publish AOT frequently when changing host, JSON, RazorSlices, hardware, or storage code.
 
 ### 6.1 AOT-Safe Storage
-Direct SQL commands using `CsSqlite` are preferred over EF Core. Commands and parameters are prepared once and reused instead of re-instantiated on every transaction.
+Direct SQL commands using `CsSqlite` are used instead of EF Core. SQLite owns readings, alerts, sensor statuses, failure events, and runtime settings.
 
 ### 6.2 Source-Generated JSON Serialization
 JSON endpoints used for diagnostics/export utilize source-generated serialization. The type info resolvers are registered explicitly in `Program.cs`:
@@ -163,4 +217,6 @@ Common publish targets are:
 - **Windows x64:** `win-x64`
 - **Linux x64:** `linux-x64`
 - **Linux ARM64 (64-bit Pi):** `linux-arm64`
-- **Linux ARM (32-bit Pi):** `linux-arm`, using JIT/self-contained output with `-p:PublishAot=false`
+- **Linux ARM (32-bit runtime process target):** `linux-arm`, using JIT/self-contained output with `-p:PublishAot=false`
+
+Treat the RID as the target OS/process architecture, not as a physical CPU label.
