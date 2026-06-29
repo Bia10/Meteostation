@@ -67,9 +67,7 @@ switch (command)
         var startRid = commandArgs.FirstOrDefault(a => !a.StartsWith('-')) ?? RuntimeInformation.RuntimeIdentifier;
         var startArgs = commandArgs.Where(a => a != startRid).ToArray();
         var publishDir = Path.Combine(repoRoot, "publish", startRid);
-        var exeName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-            ? "MeteoStation.Host.exe"
-            : "MeteoStation.Host";
+        var exeName = ExecutableNameForRid(startRid);
         var exePath = Path.Combine(publishDir, exeName);
 
         Console.WriteLine("Publishing Native AOT application before start...");
@@ -186,6 +184,9 @@ static bool HasExplicitOutput(string[] publishArguments) =>
         || string.Equals(argument, "--output", StringComparison.OrdinalIgnoreCase)
         || argument.StartsWith("--output=", StringComparison.OrdinalIgnoreCase)
     );
+
+static string ExecutableNameForRid(string rid) =>
+    rid.StartsWith("win-", StringComparison.OrdinalIgnoreCase) ? "MeteoStation.Host.exe" : "MeteoStation.Host";
 
 string ResolvePath(string path) => Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(repoRoot, path));
 
